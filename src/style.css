@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+:root {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #15322c;
+  background: #f4f7f5;
+  font-synthesis: none;
+}
+
+body {
+  min-width: 280px;
+}
+
+.frame {
+  width: min(100% - 3rem, 62rem);
+  margin-inline: auto;
+}
+
+.topbar {
+  background: #fff;
+  border-bottom: 1px solid #dce6e0;
+}
+
+.topbar-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4.5rem;
+}
+
+.wordmark {
+  font-size: 1.025rem;
+  font-weight: 600;
+}
+
+.wordmark strong {
+  color: #176049;
+  font-weight: 800;
+}
+
+.language-switch {
+  display: flex;
+  padding: 0.2rem;
+  border: 1px solid #dce6e0;
+  border-radius: 0.65rem;
+  background: #f4f7f5;
+}
+
+.language-switch button {
+  min-width: 2.5rem;
+  padding: 0.3rem 0.45rem;
+  color: #435e54;
+  border-radius: 0.45rem;
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.language-switch button[aria-pressed="true"] {
+  background: #dceee5;
+  color: #164c3b;
+}
+
+.workspace {
+  padding-block: clamp(1.75rem, 5vw, 3.75rem);
+}
+
+h1 {
+  margin-bottom: 1.65rem;
+  font-size: clamp(1.85rem, 4vw, 2.75rem);
+  font-weight: 700;
+  letter-spacing: -0.045em;
+  line-height: 1.14;
+}
+
+.panel {
+  border: 1px solid #dce6e0;
+  border-radius: 1rem;
+  background: #fff;
+}
+
+.connection-panel,
+.readings-header {
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+
+.connection-panel label {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.address-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.address-controls input {
+  min-width: 0;
+  flex: 1 1 16rem;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid #b8cbc1;
+  border-radius: 0.55rem;
+  color: #15322c;
+  background: #fafdfe;
+}
+
+.address-controls input[aria-invalid="true"] {
+  border-color: #9e3a2c;
+}
+
+.address-controls input::placeholder {
+  color: #5f7169;
+}
+
+.primary-button {
+  min-height: 2.75rem;
+  padding: 0.55rem 1.15rem;
+  border-radius: 0.55rem;
+  background: #176049;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #124c3a;
+}
+
+.primary-button:disabled {
+  background: #e3ece7;
+  color: #435e54;
+  cursor: not-allowed;
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #23765d;
+  outline-offset: 3px;
+}
+
+.muted,
+.reading-status {
+  color: #49645a;
+  font-size: 0.85rem;
+}
+
+.read-error,
+.stale-notice {
+  padding: 0.65rem 0.85rem;
+  font-size: 0.9rem;
+}
+
+.read-error {
+  background: #fff1ef;
+  color: #883421;
+  border-radius: 0.5rem;
+}
+
+.stale-notice {
+  background: #fff6df;
+  color: #68490d;
+}
+
+.readings-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-bottom: 1px solid #dce6e0;
+}
+
+h2 {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.channel-count {
+  margin-left: 0.35rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 1rem;
+  background: #e5f1ea;
+  color: #245446;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.reading-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  overflow-wrap: anywhere;
+}
+
+.source {
+  color: #28483d;
+}
+
+.table-wrap {
+  overflow-x: auto;
+  border-radius: 0 0 1rem 1rem;
+}
+
+table {
+  width: 100%;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 0.85rem clamp(0.65rem, 3vw, 1.6rem);
+  border-bottom: 1px solid #e5ece8;
+  overflow-wrap: anywhere;
+}
+
+thead {
+  background: #f5f8f6;
+  color: #3e5c51;
+  font-size: 0.8rem;
+}
+
+tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+tbody th {
+  font-weight: 600;
+}
+
+.channel-number,
+.channel-unit {
+  color: #49645a;
+}
+
+.channel-value {
+  font-size: 1.075rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+}
+
+.empty-state {
+  padding: 2.7rem 1rem;
+  color: #49645a;
+  text-align: center;
+}
+
+@media (max-width: 36rem) {
+  .frame {
+    width: calc(100% - 1.5rem);
+  }
+
+  .primary-button {
+    width: 100%;
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "channels": [
+    {
+      "Number": "1",
+      "channelName": "Тестова температура",
+      "channelValue": "12,30",
+      "channelUnits": "°C"
+    },
+    {
+      "Number": "2",
+      "channelName": "Тестовий канал",
+      "channelValue": "",
+      "channelUnits": ""
+    }
+  ]
+}
