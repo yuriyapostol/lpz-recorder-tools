@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, shallowRef, watchEffect } from 'vue'
+import { computed, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { createFetchJson } from './api/transports/fetch-json'
 import type { LiveChannel } from './core/channels/live-channel'
+import {
+  loadRecorderPreferences,
+  removeRecorderProfile,
+  storeInterfaceLanguage,
+  storeRecorderProfile,
+  storeRecorderSelection,
+} from './storage/recorder-preferences'
+import type { RecorderProfile } from './storage/recorder-preferences'
 
 interface Snapshot {
   origin: string
@@ -15,12 +23,32 @@ interface Snapshot {
 
 const { t, locale } = useI18n()
 const readJson = createFetchJson()
+const profiles = shallowRef<RecorderProfile[]>([])
+const selectedId = ref('')
+const profileName = ref('')
 const address = ref('')
 const pending = ref(false)
 const snapshot = shallowRef<Snapshot>()
 const error = shallowRef<RecorderError>()
+const storageIssue = ref(false)
 let activeRequest: AbortController | undefined
 
+try {
+  const saved = loadRecorderPreferences(window.localStorage)
+  profiles.value = saved.profiles
+  selectedId.value = saved.selected?.id ?? ''
+  profileName.value = saved.selected?.name ?? ''
+  address.value = saved.selected?.origin ?? ''
+  locale.value = saved.language
+} catch {
+  storageIssue.value = true
+}
+
+const orderedProfiles = computed(() =>
+  [...profiles.value].sort((left, right) =>
+    (left.name || left.origin).localeCompare(right.name || right.origin, locale.value),
+  ),
+)
 const addressInvalid = computed(() => error.value?.code === 'invalidAddress')
 const receivedTime = computed(() =>
   snapshot.value
@@ -29,19 +57,29 @@ const receivedTime = computed(() =>
     : '',
 )
 
-watchEffect(() => {
-  document.documentElement.lang = locale.value
+document.documentElement.lang = locale.value
+watch(locale, (language) => {
+  document.documentElement.lang = language
+  withStorage((storage) => storeInterfaceLanguage(storage, language === 'en' ? 'en' : 'uk'))
 })
 
 onUnmounted(() => activeRequest?.abort())
 
-async function refresh() {
-  if (pending.value) return
-  error.value = undefined
-
-  let origin: URL
+function withStorage(operation: (storage: Storage) => void) {
   try {
-    origin = parseRecorderOrigin(address.value)
+    operation(window.localStorage)
+    storageIssue.value = false
+    return true
+  } catch {
+    storageIssue.value = true
+    return false
+  }
+}
+
+function readOrigin() {
+  error.value = undefined
+  try {
+    return parseRecorderOrigin(address.value)
   } catch (failure) {
     if (failure instanceof RecorderError) {
       error.value = failure
@@ -49,6 +87,55 @@ async function refresh() {
     }
     throw failure
   }
+}
+
+function selectProfile(id: string) {
+  if (pending.value || id === selectedId.value) return
+
+  const profile = profiles.value.find((entry) => entry.id === id)
+  selectedId.value = profile?.id ?? ''
+  address.value = profile?.origin ?? ''
+  profileName.value = profile?.name ?? ''
+  snapshot.value = undefined
+  error.value = undefined
+  withStorage((storage) => storeRecorderSelection(storage, selectedId.value))
+}
+
+function saveProfile() {
+  if (pending.value) return
+  const origin = readOrigin()
+  if (!origin) return
+
+  const profile: RecorderProfile = {
+    id: selectedId.value || crypto.randomUUID(),
+    name: profileName.value.trim(),
+    origin: origin.origin,
+  }
+  if (!withStorage((storage) => storeRecorderProfile(storage, profile))) return
+
+  profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), profile]
+  selectedId.value = profile.id
+  profileName.value = profile.name
+  address.value = profile.origin
+  if (snapshot.value?.origin !== profile.origin) snapshot.value = undefined
+  withStorage((storage) => storeRecorderSelection(storage, profile.id))
+}
+
+function deleteProfile() {
+  if (pending.value) return
+  const profile = profiles.value.find((entry) => entry.id === selectedId.value)
+  if (!profile || !window.confirm(t('confirmDelete', { name: profile.name || profile.origin }))) {
+    return
+  }
+  if (!withStorage((storage) => removeRecorderProfile(storage, profile.id))) return
+  profiles.value = profiles.value.filter((entry) => entry.id !== profile.id)
+  selectProfile('')
+}
+
+async function refresh() {
+  if (pending.value) return
+  const origin = readOrigin()
+  if (!origin) return
 
   if (snapshot.value?.origin !== origin.origin) snapshot.value = undefined
 
@@ -84,6 +171,26 @@ async function refresh() {
     <h1>{{ t('title') }}</h1>
 
     <form class="panel connection-panel" @submit.prevent="refresh">
+      <div class="profile-controls">
+        <div class="profile-field">
+          <label for="recorder-profile">{{ t('profile') }}</label>
+          <select
+            id="recorder-profile"
+            :value="selectedId"
+            :disabled="pending"
+            @change="selectProfile(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ t('newProfile') }}</option>
+            <option v-for="profile in orderedProfiles" :key="profile.id" :value="profile.id">
+              {{ profile.name || profile.origin }}
+            </option>
+          </select>
+        </div>
+        <div class="profile-field">
+          <label for="profile-name">{{ t('profileName') }}</label>
+          <input id="profile-name" v-model="profileName" type="text" maxlength="100" :disabled="pending" />
+        </div>
+      </div>
       <label for="recorder-address">{{ t('address') }}</label>
       <div class="address-controls">
         <input
@@ -104,6 +211,26 @@ async function refresh() {
         </button>
       </div>
       <p id="address-hint" class="muted mt-2">{{ t('addressHint') }}</p>
+      <div class="profile-actions">
+        <button
+          class="secondary-button"
+          type="button"
+          :disabled="pending || !address.trim()"
+          @click="saveProfile"
+        >
+          {{ t('saveProfile') }}
+        </button>
+        <button
+          v-if="selectedId"
+          class="secondary-button delete-button"
+          type="button"
+          :disabled="pending"
+          @click="deleteProfile"
+        >
+          {{ t('deleteProfile') }}
+        </button>
+      </div>
+      <p v-if="storageIssue" class="read-error mt-4" role="status">{{ t('storageIssue') }}</p>
       <p v-if="error" id="read-error" class="read-error mt-4" role="alert">
         {{ t(`errors.${error.code}`, { status: error.status }) }}
       </p>
