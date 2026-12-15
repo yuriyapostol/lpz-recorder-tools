@@ -1,0 +1,6 @@
+# Джерела
+
+- [Документація реєстраторів ЛПЗ](https://lpz.com.ua/production/r5-r10l-r10m-r12/).
+- [Local Network Access у Chrome](https://developer.chrome.com/blog/local-network-access).
+- [CORS у браузері](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS).
+- [GitHub Pages через GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
