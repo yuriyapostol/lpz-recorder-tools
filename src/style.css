@@ -84,7 +84,8 @@ h1 {
   padding: clamp(1rem, 3vw, 1.6rem);
 }
 
-.connection-panel label {
+.connection-panel label,
+.profile-editor label {
   display: block;
   margin-bottom: 0.45rem;
   font-size: 0.9rem;
@@ -94,24 +95,22 @@ h1 {
 .address-controls {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.65rem;
 }
 
-.profile-controls {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.85rem;
+.connection-panel .recorder-field {
   margin-bottom: 1rem;
 }
 
-.profile-field input,
-.profile-field select {
+.recorder-field input,
+.recorder-field select {
   width: 100%;
 }
 
 .address-controls input,
-.profile-field input,
-.profile-field select {
+.recorder-field input,
+.recorder-field select {
   min-width: 0;
   min-height: 2.75rem;
   padding: 0.55rem 0.8rem;
@@ -125,11 +124,65 @@ h1 {
   flex: 1 1 16rem;
 }
 
-.profile-actions {
+.selected-address {
+  min-width: 0;
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
+  color: #28483d;
+}
+
+.connection-footer,
+.dialog-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  align-items: center;
+  gap: 0.5rem 0.85rem;
   margin-top: 1rem;
+}
+
+.connection-footer .muted {
+  flex: 1;
+}
+
+.text-button {
+  padding: 0.3rem 0.25rem;
+  border-radius: 0.3rem;
+  color: #176049;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.text-button:hover {
+  text-decoration: underline;
+}
+
+.profile-dialog {
+  width: min(calc(100% - 1.5rem), 27rem);
+  max-height: calc(100% - 1.5rem);
+  margin: auto;
+  border: 1px solid #dce6e0;
+  border-radius: 1rem;
+  background: #fff;
+  color: #15322c;
+}
+
+.profile-dialog::backdrop {
+  background: #15322c66;
+}
+
+.profile-editor {
+  display: grid;
+  gap: 1rem;
+  padding: 1.35rem;
+}
+
+.dialog-actions {
+  justify-content: flex-end;
+  margin-top: 0;
+}
+
+.dialog-actions .delete-button {
+  margin-right: auto;
 }
 
 .secondary-button {
@@ -155,7 +208,8 @@ h1 {
   color: #883421;
 }
 
-.address-controls input[aria-invalid="true"] {
+.address-controls input[aria-invalid="true"],
+.recorder-field input[aria-invalid="true"] {
   border-color: #9e3a2c;
 }
 
@@ -304,11 +358,7 @@ tbody th {
     width: calc(100% - 1.5rem);
   }
 
-  .primary-button {
+  .address-controls .primary-button {
     width: 100%;
-  }
-
-  .profile-controls {
-    grid-template-columns: 1fr;
   }
 }
