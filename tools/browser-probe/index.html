@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Перевірка доступу до реєстратора</title>
+<h1>Перевірка доступу до реєстратора</h1>
+<p>Введіть адресу дозволеного приладу. Для перевірки експорту вкажіть період до п’яти хвилин.</p>
+<label>Адреса приладу <input id="device" type="url" placeholder="http://…/" autocomplete="off" spellcheck="false"></label>
+<label>Початок періоду <input id="from" type="datetime-local" step="1"></label>
+<label>Кінець періоду <input id="to" type="datetime-local" step="1"></label>
+<button id="run">Перевірити доступ</button>
+<pre id="result" role="status"></pre>
+<script>
+const deviceInput = document.getElementById('device');
+const fromInput = document.getElementById('from');
+const toInput = document.getElementById('to');
+const button = document.getElementById('run');
+const output = document.getElementById('result');
+
+async function check(path, device, readResponse) {
+  try {
+    const response = await fetch(new URL(path, device), {
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(15000),
+    });
+    const result = {status: response.status, responseType: response.type};
+    if (response.ok) Object.assign(result, await readResponse(response));
+    return result;
+  } catch (error) {
+    return {error: error.name};
+  }
+}
+
+async function runProbe() {
+  const device = new URL(deviceInput.value);
+  if (!['http:', 'https:'].includes(device.protocol) || device.username || device.password ||
+      device.pathname !== '/' || device.search || device.hash) {
+    throw new Error('Введіть адресу приладу без облікових даних і шляху.');
+  }
+  let archivePath;
+  if (fromInput.value || toInput.value) {
+    const format = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/;
+    const [from, to] = [fromInput.value, toInput.value].map(
+      (value) => value.length === 16 ? value + ':00' : value,
+    );
+    const duration = Date.parse(to + 'Z') - Date.parse(from + 'Z');
+    if (!format.test(from) || !format.test(to) || !(duration > 0 && duration <= 300000)) {
+      throw new Error('Введіть початок і кінець періоду тривалістю до п’яти хвилин.');
+    }
+    archivePath = '/archive+choose_' + from + '_' + to;
+  }
+  const result = {
+    pageOrigin: location.origin,
+    secureContext: isSecureContext,
+    live: await check('/json', device, async (response) => ({
+      channelsArray: Array.isArray((await response.json()).channels),
+    })),
+  };
+  if (archivePath) {
+    result.archive = await check(archivePath, device, async (response) => {
+      const body = await response.blob();
+      return {
+        bytes: body.size,
+        startsWithLpzP: await body.slice(0, 4).text() === 'LPZP',
+        exposesFilename: response.headers.has('Content-Disposition'),
+      };
+    });
+  }
+  return result;
+}
+
+button.addEventListener('click', async () => {
+  button.disabled = true;
+  output.textContent = 'Перевірка…';
+  try {
+    output.textContent = JSON.stringify(await runProbe(), null, 2);
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
