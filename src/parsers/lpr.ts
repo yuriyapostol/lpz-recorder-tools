@@ -1,0 +1,141 @@
+const BLOCK_SIZE = 4096
+const DATA_OFFSET_FIELD = 12
+const PAYLOAD_OFFSET = 156
+const WORD_SIZE = 4
+const RAW_WORD_COUNT = (BLOCK_SIZE - PAYLOAD_OFFSET) / WORD_SIZE
+const LPZP_SIGNATURE = 0x4c505a50
+const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+export interface LprBlock {
+  readonly offset: number
+  readonly previousOffset: number
+  readonly nextOffset: number
+  readonly channelId: number
+  readonly channelName: string
+  readonly unit: string
+  readonly stepMicroseconds: number
+  readonly startTimeMicroseconds: bigint
+  readonly endTimeMicroseconds: bigint
+  readonly wordAt152: number
+  readonly rawWordCount: number
+  /** Returns an unsigned payload word. Its presence does not establish a measurement. */
+  readRawWord(index: number): number
+}
+
+export interface LprArchive {
+  readonly dataOffset: number
+  readonly blocks: readonly LprBlock[]
+  readonly chains: readonly (readonly LprBlock[])[]
+}
+
+export class LprFormatError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'LprFormatError'
+  }
+}
+
+/** Reads the observed LPZP block layout. Payload reads borrow the input bytes. */
+export function parseLprArchive(bytes: Uint8Array): LprArchive {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (view.byteLength < DATA_OFFSET_FIELD + WORD_SIZE || view.getUint32(0) !== LPZP_SIGNATURE) {
+    throw new LprFormatError('Missing LPZP header')
+  }
+
+  const dataOffset = view.getUint32(DATA_OFFSET_FIELD, true)
+  if (
+    dataOffset < BLOCK_SIZE ||
+    dataOffset > view.byteLength ||
+    dataOffset % BLOCK_SIZE !== 0 ||
+    (view.byteLength - dataOffset) % BLOCK_SIZE !== 0
+  ) {
+    throw new LprFormatError('Invalid LPR block area')
+  }
+
+  const blocks: LprBlock[] = []
+  const blocksByOffset = new Map<number, LprBlock>()
+  for (let offset = dataOffset; offset < view.byteLength; offset += BLOCK_SIZE) {
+    const block = readBlock(bytes, view, offset)
+    blocks.push(block)
+    blocksByOffset.set(offset, block)
+  }
+
+  for (const block of blocks) {
+    if (block.nextOffset !== 0) {
+      const next = blocksByOffset.get(block.nextOffset)
+      if (
+        !next ||
+        next.previousOffset !== block.offset ||
+        next.channelId !== block.channelId
+      ) {
+        throw new LprFormatError(`Invalid next block link at byte ${block.offset}`)
+      }
+    }
+    if (block.previousOffset !== 0) {
+      const previous = blocksByOffset.get(block.previousOffset)
+      if (!previous || previous.nextOffset !== block.offset) {
+        throw new LprFormatError(`Invalid previous block link at byte ${block.offset}`)
+      }
+    }
+  }
+
+  const chains: LprBlock[][] = []
+  let reachableBlocks = 0
+  for (const root of blocks) {
+    if (root.previousOffset !== 0) continue
+
+    const chain: LprBlock[] = []
+    let block: LprBlock | undefined = root
+    // Reciprocal links give each block at most one predecessor. A cycle has no root.
+    while (block) {
+      chain.push(block)
+      block = blocksByOffset.get(block.nextOffset)
+    }
+    chains.push(chain)
+    reachableBlocks += chain.length
+  }
+  if (reachableBlocks !== blocks.length) {
+    throw new LprFormatError('LPR block links contain a cycle')
+  }
+
+  return { dataOffset, blocks, chains }
+}
+
+function readBlock(bytes: Uint8Array, view: DataView, offset: number): LprBlock {
+  if (view.getUint32(offset, true) !== BLOCK_SIZE) {
+    throw new LprFormatError(`Invalid block size at byte ${offset}`)
+  }
+
+  return {
+    offset,
+    previousOffset: view.getUint32(offset + 8, true),
+    nextOffset: view.getUint32(offset + 12, true),
+    channelId: view.getUint32(offset + 20, true),
+    channelName: readText(bytes, offset + 24, offset + 85),
+    unit: readText(bytes, offset + 85, offset + 132),
+    stepMicroseconds: view.getUint32(offset + 132, true),
+    startTimeMicroseconds: view.getBigInt64(offset + 136, true),
+    endTimeMicroseconds: view.getBigInt64(offset + 144, true),
+    wordAt152: view.getUint32(offset + 152, true),
+    rawWordCount: RAW_WORD_COUNT,
+    readRawWord(index: number): number {
+      if (!Number.isInteger(index) || index < 0 || index >= RAW_WORD_COUNT) {
+        throw new RangeError('LPR payload word index is out of range')
+      }
+      return view.getUint32(offset + PAYLOAD_OFFSET + index * WORD_SIZE, true)
+    },
+  }
+}
+
+function readText(bytes: Uint8Array, from: number, to: number): string {
+  const field = bytes.subarray(from, to)
+  const end = field.indexOf(0)
+  if (end === -1) {
+    throw new LprFormatError(`Unterminated LPR text at byte ${from}`)
+  }
+  try {
+    return utf8.decode(field.subarray(0, end))
+  } catch {
+    throw new LprFormatError(`Invalid UTF-8 in LPR text at byte ${from}`)
+  }
+}

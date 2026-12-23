@@ -5,6 +5,9 @@ export type RecorderErrorCode =
   | 'aborted'
   | 'http'
   | 'invalidResponse'
+  | 'invalidPeriod'
+  | 'archiveTooLarge'
+  | 'archiveWrite'
 
 export class RecorderError extends Error {
   constructor(

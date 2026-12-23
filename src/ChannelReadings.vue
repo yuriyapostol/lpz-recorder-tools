@@ -9,7 +9,10 @@ const { snapshot } = defineProps<{
 }>()
 const { t, locale } = useI18n()
 const receivedTime = computed(() =>
-  snapshot.receivedAt.toLocaleString(locale.value, { dateStyle: 'short', timeStyle: 'medium' }),
+  snapshot.receivedAt.toLocaleString(locale.value, {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }),
 )
 </script>
 

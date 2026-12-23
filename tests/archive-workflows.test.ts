@@ -1,0 +1,125 @@
+import { describe, expect, it, vi } from 'vitest'
+import { archiveRequest, archiveSizeLimit, createReadArchive, createWriteArchive } from '../src/api/adapters/lpz-archive'
+import { parseLiveValue } from '../src/core/channels/plot'
+import { archiveChannelCsv, archiveChannelJson } from '../src/exporters/archive'
+import { liveChannelFile } from '../src/exporters/live'
+import type { LprBlock } from '../src/parsers/lpr'
+
+describe('archive request', () => {
+  const origin = new URL('http://recorder.test:8080')
+  const start = '2024-02-29T15:00'
+  const end = '2024-02-29T15:05:00'
+
+  it('requests exactly the selected recorder period with a single read', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('LPZP'))
+    const archive = await createReadArchive(fetcher)(origin, start, end)
+    expect(fetcher).toHaveBeenCalledOnce()
+    const [url, options] = fetcher.mock.calls[0]
+    expect(String(url)).toBe('http://recorder.test:8080/archive+choose_2024-02-29T15:00:00_2024-02-29T15:05:00')
+    expect(options).toMatchObject({ method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error' })
+    expect(await archive.blob.text()).toBe('LPZP')
+  })
+
+  it('accepts longer periods and rejects invalid dates before making a request', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    const read = createReadArchive(fetcher)
+    expect(archiveRequest(origin, start, '2024-03-01T00:00').url.pathname)
+      .toBe('/archive+choose_2024-02-29T15:00:00_2024-03-01T00:00:00')
+    await expect(read(origin, start, start)).rejects.toMatchObject({ code: 'invalidPeriod' })
+    await expect(read(origin, '2024-02-30T23:59', '2024-03-01T00:00')).rejects.toMatchObject({ code: 'invalidPeriod' })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('enforces the actual size limit without relying on Content-Length', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(archiveSizeLimit + 1))
+        controller.close()
+      },
+    })
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body))
+    await expect(createReadArchive(fetcher)(origin, start, end)).rejects.toMatchObject({ code: 'archiveTooLarge' })
+  })
+
+  it('writes an archive beyond the preview limit to disk without bundling the body', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array([0x4c, 0x50]))
+        controller.enqueue(new Uint8Array([0x5a, 0x50, 7]))
+        controller.enqueue(new Uint8Array(archiveSizeLimit))
+        controller.close()
+      },
+    })
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(body))
+    const { url } = archiveRequest(origin, start, '2024-03-01T00:00')
+    const chunks: Uint8Array[] = []
+    const close = vi.fn()
+    await createWriteArchive(fetcher)(url, async () => new WritableStream({
+      write(chunk) { chunks.push(chunk) },
+      close,
+    }))
+    expect(chunks.map(chunk => chunk.length)).toEqual([4, 1, archiveSizeLimit])
+    expect(chunks[0]).toEqual(new Uint8Array([0x4c, 0x50, 0x5a, 0x50]))
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('aborts the output stream if the response is not LPR', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('<html>'))
+    const abort = vi.fn()
+    const write = vi.fn()
+    const { url } = archiveRequest(origin, start, end)
+    await expect(createWriteArchive(fetcher)(url, async () => new WritableStream({ write, abort })))
+      .rejects.toMatchObject({ code: 'invalidResponse' })
+    expect(write).not.toHaveBeenCalled()
+    expect(abort).toHaveBeenCalledOnce()
+  })
+})
+
+it('keeps each archive interval and its metadata in CSV, with formula-safe labels', async () => {
+  const base: LprBlock = {
+    offset: 1, previousOffset: 0, nextOffset: 0, channelId: 7,
+    channelName: '=fixture', unit: '%', stepMicroseconds: 1_000_000,
+    startTimeMicroseconds: 0n, endTimeMicroseconds: 300_000n,
+    wordAt152: 27, rawWordCount: 1, readRawWord: () => 1250,
+  }
+  const changed: LprBlock = {
+    ...base, channelName: 'Level', unit: 'm',
+    startTimeMicroseconds: 300_000n, endTimeMicroseconds: 1_000_000n,
+  }
+  const csv = await archiveChannelCsv([base, changed], ';').text()
+  const [, first, second, end] = csv.split('\r\n')
+  expect(first).toBe('1970-01-01 00:00:00.000;1970-01-01 00:00:00.300;7;"\'=fixture";"%";1000000;1.25;1250')
+  expect(second).toBe('1970-01-01 00:00:00.300;1970-01-01 00:00:01.000;7;"Level";"m";1000000;1.25;1250')
+  expect(end).toBe('')
+  const json = JSON.parse(await archiveChannelJson([base, changed]).text())
+  expect(json.intervals).toMatchObject([
+    { start: '1970-01-01 00:00:00.000', end_exclusive: '1970-01-01 00:00:00.300', channel: '=fixture', unit: '%', value: 1.25 },
+    { start: '1970-01-01 00:00:00.300', end_exclusive: '1970-01-01 00:00:01.000', channel: 'Level', unit: 'm', value: 1.25 },
+  ])
+})
+
+it('uses the selected separator and format for monitoring data', async () => {
+  const channel = { number: '7', name: '=fixture', unit: '%' }
+  const points = [{ time: 0, value: null, breakBefore: true }]
+  const csv = liveChannelFile(channel, points, 'csv', ';')
+  expect(csv.name).toBe('live-series.csv')
+  expect(await csv.blob.text()).toContain('1970-01-01T00:00:00.000Z;"7";"\'=fixture";"%";;1')
+  const json = liveChannelFile(channel, points, 'json', ',')
+  expect(json.name).toBe('live-series.json')
+  expect(JSON.parse(await json.blob.text()).samples).toEqual([{
+    received_at_utc: '1970-01-01T00:00:00.000Z',
+    channel_number: '7',
+    channel: '=fixture',
+    unit: '%',
+    value: null,
+    break_before: true,
+  }])
+})
+
+it('retains decimal live readings and treats placeholders as missing', () => {
+  expect(parseLiveValue(' -1,25 ')).toBe(-1.25)
+  expect(parseLiveValue('0')).toBe(0)
+  expect(parseLiveValue('')).toBeNull()
+  expect(parseLiveValue('1.5 ?')).toBeNull()
+  expect(parseLiveValue('1e999')).toBeNull()
+})

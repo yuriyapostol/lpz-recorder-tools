@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ArchiveView from './ArchiveView.vue'
 import ChannelReadings from './ChannelReadings.vue'
+import LiveChart from './LiveChart.vue'
+import RecorderPicker from './RecorderPicker.vue'
 import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
@@ -26,6 +29,8 @@ interface Snapshot {
 
 const { t, locale } = useI18n()
 const languages = { uk: 'UA', en: 'EN' }
+const sections = { live: 'liveView', archive: 'archive.heading' } as const
+const sectionLinks = { live: '#monitoring', archive: '#archives' }
 const demo = { id: 'demo', name: '', origin: new URL('demo/', document.baseURI).href }
 
 const readJson = createFetchJson()
@@ -33,13 +38,15 @@ const profiles = shallowRef<RecorderProfile[]>([])
 const selectedId = ref('')
 const address = ref('')
 const isDemo = computed(() => address.value.trim() === demo.origin)
-const showOptions = ref(false)
-const activeIndex = ref(-1)
-const recorderInput = ref<HTMLInputElement>()
+const recorderPicker = ref<InstanceType<typeof RecorderPicker>>()
 const pending = ref(false)
 const monitoring = ref(false)
+const view = ref<'live' | 'archive'>('live')
 const visible = ref(!document.hidden)
 const snapshot = shallowRef<Snapshot>()
+const historyLimit = 600
+const history = shallowRef<{ time: number; channels: LiveChannel[]; breakBefore: boolean }[]>([])
+let historyBreak = true
 const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
 const profileDialog = ref<HTMLDialogElement>()
@@ -48,7 +55,7 @@ const draftAddress = ref('')
 const draftInterval = ref<number | string>(liveIntervalSeconds)
 const draftIntervalInvalid = ref(false)
 const draftInvalid = ref(false)
-let activeOrigin: URL | undefined
+const activeOrigin = shallowRef<URL>()
 
 try {
   const saved = loadRecorderPreferences(window.localStorage, demo)
@@ -65,6 +72,17 @@ const orderedProfiles = computed(() =>
     (left.name || left.origin).localeCompare(right.name || right.origin, locale.value),
   ),
 )
+const archiveDefaultRecorder = computed(() => {
+  if (isDemo.value) return ''
+  if (activeOrigin.value) return activeOrigin.value.origin
+  try { return parseRecorderOrigin(address.value).origin } catch { return '' }
+})
+const archiveRecorders = computed(() => {
+  const preferred = archiveDefaultRecorder.value
+  const byOrigin = new Map(orderedProfiles.value.map(profile => [profile.origin, profile]))
+  if (preferred && !byOrigin.has(preferred)) return [{ origin: preferred, name: '' }, ...byOrigin.values()]
+  return [...byOrigin.values()]
+})
 const selectedProfile = computed(() => profiles.value.find((profile) => profile.id === selectedId.value))
 const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
 const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
@@ -78,6 +96,7 @@ watch(locale, (language) => {
 
 function updateVisibility() {
   visible.value = !document.hidden
+  if (!visible.value) historyBreak = true
   polling.visibilityChanged()
 }
 
@@ -100,49 +119,26 @@ function withStorage(operation: (storage: Storage) => void) {
 
 function stopMonitoring() {
   monitoring.value = false
+  historyBreak = true
   polling.stop()
 }
 
 function clearReadings() {
   stopMonitoring()
-  activeOrigin = undefined
+  activeOrigin.value = undefined
   snapshot.value = undefined
+  history.value = []
   error.value = undefined
 }
 
 const options = computed(() => [{ ...demo, name: t('demo') }, ...orderedProfiles.value])
 
-function closeOptions() {
-  showOptions.value = false
-  activeIndex.value = -1
-}
-
-function toggleOptions() {
-  recorderInput.value?.focus()
-  if (showOptions.value) closeOptions()
-  else showOptions.value = true
-}
-
-function acceptOption(event: KeyboardEvent) {
-  if (activeIndex.value < 0) return
-  event.preventDefault()
-  chooseOption(activeIndex.value)
-}
-
-function moveOption(step: number) {
-  showOptions.value = true
-  const count = options.value.length
-  activeIndex.value = activeIndex.value < 0
-    ? (step > 0 ? 0 : count - 1)
-    : (activeIndex.value + step + count) % count
-  document.getElementById(`recorder-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' })
-}
-
-function updateAddress(value: string, profile = options.value.find(item => {
-  if (item.origin === value.trim()) return true
-  if (item.id === demo.id) return false
-  try { return item.origin === parseRecorderOrigin(value).origin } catch { return false }
-})) {
+function updateAddress(value: string, chosenId?: string) {
+  let normalized = value.trim()
+  if (normalized !== demo.origin) {
+    try { normalized = parseRecorderOrigin(value).origin } catch { /* Keep incomplete input. */ }
+  }
+  const profile = options.value.find(item => chosenId ? item.id === chosenId : item.origin === normalized)
   if (value !== address.value) clearReadings()
   address.value = value
   const id = profile?.id ?? ''
@@ -150,13 +146,6 @@ function updateAddress(value: string, profile = options.value.find(item => {
     selectedId.value = id
     withStorage((storage) => storeRecorderSelection(storage, id))
   }
-  closeOptions()
-}
-
-function chooseOption(index: number) {
-  const profile = options.value[index]
-  updateAddress(profile.origin, profile)
-  recorderInput.value?.focus()
 }
 
 function openProfileEditor() {
@@ -167,6 +156,15 @@ function openProfileEditor() {
   draftInvalid.value = false
   storageIssue.value = false
   profileDialog.value?.showModal()
+}
+
+function persistProfile(profile: RecorderProfile) {
+  if (!withStorage((storage) => storeRecorderProfile(storage, profile))) return false
+  profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), profile]
+  selectedId.value = profile.id
+  address.value = profile.origin
+  withStorage((storage) => storeRecorderSelection(storage, profile.id))
+  return true
 }
 
 function saveProfile() {
@@ -183,18 +181,13 @@ function saveProfile() {
   }
 
   const profile: RecorderProfile = {
-    id: selectedId.value || crypto.randomUUID(),
+    id: selectedProfile.value?.id ?? profiles.value.find(item => item.origin === origin.origin)?.id ?? crypto.randomUUID(),
     name: draftName.value.trim(),
     origin: origin.origin,
     refreshIntervalSeconds: Number(draftInterval.value),
   }
-  if (!withStorage((storage) => storeRecorderProfile(storage, profile))) return
-
-  profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), profile]
-  selectedId.value = profile.id
-  address.value = profile.origin
-  if (activeOrigin?.origin !== profile.origin) clearReadings()
-  withStorage((storage) => storeRecorderSelection(storage, profile.id))
+  if (!persistProfile(profile)) return
+  if (activeOrigin.value?.origin !== profile.origin) clearReadings()
   profileDialog.value?.close()
 }
 
@@ -210,12 +203,11 @@ function deleteProfile() {
 }
 
 function toggleMonitoring() {
-  closeOptions()
+  recorderPicker.value?.close()
   if (monitoring.value) {
     stopMonitoring()
     return
   }
-
   let origin: URL
   try {
     origin = isDemo.value ? new URL(demo.origin) : parseRecorderOrigin(address.value)
@@ -224,14 +216,22 @@ function toggleMonitoring() {
     error.value = failure
     return
   }
+  if (!isDemo.value) {
+    const existing = selectedProfile.value?.origin === origin.origin
+      ? selectedProfile.value
+      : profiles.value.find(profile => profile.origin === origin.origin)
+    persistProfile(existing ?? {
+      id: crypto.randomUUID(), name: '', origin: origin.origin, refreshIntervalSeconds: liveIntervalSeconds,
+    })
+  }
   error.value = undefined
-  activeOrigin = origin
+  activeOrigin.value = origin
   monitoring.value = true
   polling.start()
 }
 
 async function readCurrent(signal: AbortSignal): Promise<boolean> {
-  const origin = activeOrigin
+  const origin = activeOrigin.value
   if (!origin) return false
 
   pending.value = true
@@ -243,10 +243,17 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       channels: isDemo.value ? simulateReadings(channels, receivedAt.getTime()) : channels,
       receivedAt,
     }
+    history.value = [...history.value.slice(1 - historyLimit), {
+      time: receivedAt.getTime(),
+      channels: snapshot.value.channels,
+      breakBefore: historyBreak,
+    }]
+    historyBreak = false
     error.value = undefined
     return true
   } catch (failure) {
     if (!signal.aborted) {
+      historyBreak = true
       error.value = failure instanceof RecorderError ? failure : new RecorderError('network')
     }
     return false
@@ -258,74 +265,36 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
 
 <template>
   <header class="row">
-    <h1>LPZ Recorder Tools</h1>
-    <div class="languages" role="group" :aria-label="t('language')">
+    <div class="header-left">
+      <h1>LPZ Recorder Tools</h1>
+      <span class="header-divider" aria-hidden="true">|</span>
+      <nav class="header-switch" :aria-label="t('workspace')">
+        <template v-for="(label, section) in sections" :key="section">
+          <span v-if="view === section" aria-current="page">{{ t(label) }}</span>
+          <a v-else :href="sectionLinks[section]" @click.prevent="view = section">{{ t(label) }}</a>
+        </template>
+      </nav>
+    </div>
+    <div class="header-switch" role="group" :aria-label="t('language')">
       <template v-for="(label, code) in languages" :key="code">
         <span v-if="locale === code" aria-current="true">{{ label }}</span>
-        <button v-else type="button" @click="locale = code">{{ label }}</button>
+        <a v-else :href="'?lang=' + code + sectionLinks[view]" @click.prevent="locale = code">{{ label }}</a>
       </template>
     </div>
   </header>
 
   <main>
+    <div v-show="view === 'live'">
     <form @submit.prevent="toggleMonitoring">
-      <span id="recorder-label">{{ t('recorder') }}</span>
+      <label for="recorder-address">{{ t('recorder') }}</label>
       <div class="row">
-        <div class="recorder-picker">
-          <input
-            id="recorder-address"
-            ref="recorderInput"
-            :value="address"
-            role="combobox"
-            aria-labelledby="recorder-label"
-            aria-controls="recorders"
-            :aria-expanded="showOptions"
-            :aria-activedescendant="activeIndex >= 0 ? 'recorder-' + activeIndex : undefined"
-            :aria-invalid="addressInvalid || undefined"
-            :aria-describedby="addressInvalid ? 'read-error' : undefined"
-            inputmode="url"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="http://recorder.local"
-            @input="updateAddress(($event.target as HTMLInputElement).value)"
-            @click="showOptions = true"
-            @blur="closeOptions"
-            @keydown.down.prevent="moveOption(1)"
-            @keydown.up.prevent="moveOption(-1)"
-            @keydown.esc="closeOptions"
-            @keydown.enter="acceptOption"
-          />
-          <button
-            type="button"
-            tabindex="-1"
-            :aria-label="t('recorder')"
-            :aria-expanded="showOptions"
-            @mousedown.prevent
-            @click="toggleOptions"
-          >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d="M7 10h10l-5 5z" />
-            </svg>
-          </button>
-          <ul v-show="showOptions" id="recorders" role="listbox" :aria-label="t('recorder')">
-            <li
-              v-for="(item, index) in options"
-              :id="'recorder-' + index"
-              :key="item.id"
-              role="option"
-              :aria-selected="item.id === selectedId"
-              :class="{ active: index === activeIndex }"
-              @mousedown.prevent
-              @click="chooseOption(index)"
-            >
-              <strong v-if="item.name">{{ item.name }} — </strong>{{ item.origin }}
-            </li>
-          </ul>
-        </div>
+        <RecorderPicker id="recorder-address" ref="recorderPicker" :value="address" :options="options"
+          :selected-id="selectedId"
+          :invalid="addressInvalid" :described-by="addressInvalid ? 'read-error' : undefined" @change="updateAddress" />
         <button type="submit" :disabled="!monitoring && !address.trim()">
           {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
         </button>
-        <button type="button" :disabled="isDemo" @click="openProfileEditor">{{ selectedProfile ? t('edit') : t('save') }}</button>
+        <button type="button" :disabled="isDemo" @click="openProfileEditor">{{ t('configure') }}</button>
       </div>
       <p v-if="monitoring || snapshot" role="status">
         <template v-if="monitoring && !visible">{{ t('pausedHidden') }}</template>
@@ -342,7 +311,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
 
     <dialog ref="profileDialog" aria-labelledby="profile-editor-title">
       <form @submit.prevent="saveProfile">
-        <h2 id="profile-editor-title">{{ selectedProfile ? t('editRecorder') : t('saveRecorder') }}</h2>
+        <h2 id="profile-editor-title">{{ t('recorderSettings') }}</h2>
         <div>
           <label for="profile-address">{{ t('address') }}</label>
           <input
@@ -391,5 +360,8 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     </dialog>
 
     <ChannelReadings v-if="snapshot" :snapshot="snapshot" :stale="!!error" />
+    <LiveChart :history="history" />
+    </div>
+    <ArchiveView v-show="view === 'archive'" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder" />
   </main>
 </template>

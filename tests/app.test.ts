@@ -8,7 +8,7 @@ import { messages } from '../src/locales/messages'
 afterEach(() => vi.unstubAllGlobals())
 
 describe('recorder form', () => {
-  it.each([false, true])('renders save or edit with the stored refresh interval (saved: %s)', async (saved) => {
+  it.each([false, true])('renders the same settings action for new and saved recorders (saved: %s)', async (saved) => {
     const entries = new Map(saved ? [
       ['lpz-recorder-tools:profile:one', JSON.stringify({
         name: 'Recorder', origin: 'http://recorder.test', refreshIntervalSeconds: 5,
@@ -26,8 +26,8 @@ describe('recorder form', () => {
     const app = createSSRApp(App)
     app.use(createI18n({ legacy: false, locale: 'uk', messages }))
     const html = await renderToString(app)
-    expect(html).toContain(saved ? '>Редагувати</button>' : '>Зберегти</button>')
-    expect(html).toContain(saved ? 'Редагувати реєстратор' : 'Зберегти реєстратор')
+    expect(html).toContain('>Налаштувати</button>')
+    expect(html).toContain('Налаштування реєстратора')
     expect(html).toContain('Інтервал оновлення, с')
   })
 })
