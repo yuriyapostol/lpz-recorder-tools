@@ -68,6 +68,8 @@ export const messages = {
       formats: { csv: 'CSV', json: 'JSON', lpr: 'Оригінальний LPR' },
     },
     plot: {
+      period: 'Період відображення',
+      periods: { 1440: 'Доба', 300: '5 годин', 60: '1 година', 15: '15 хвилин', 5: '5 хвилин', 2: '2 хвилини', 1: '1 хвилина' },
       live: 'Графік поточних даних',
       empty: 'У цьому проміжку немає числових даних.',
     },
@@ -152,6 +154,8 @@ export const messages = {
       formats: { csv: 'CSV', json: 'JSON', lpr: 'Original LPR' },
     },
     plot: {
+      period: 'Display period',
+      periods: { 1440: '1 day', 300: '5 hours', 60: '1 hour', 15: '15 minutes', 5: '5 minutes', 2: '2 minutes', 1: '1 minute' },
       live: 'Live chart',
       empty: 'This time range contains no numeric data.',
     },

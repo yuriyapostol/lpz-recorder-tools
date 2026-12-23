@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { PlotPoint, PlotPoints } from './core/channels/plot'
+import { reduceLivePoints, type PlotPoint, type PlotPoints } from './core/channels/plot'
 
 const props = defineProps<{
   points: PlotPoints
+  durationMs?: number
   label: string
   formatTime: (time: number) => string
 }>()
@@ -16,8 +17,9 @@ const plotInsets = { left: 67, right: 16, top: 14, bottom: 32 }
 const pointAt = (index: number) => index >= 0 ? props.points.at(index) : undefined
 const firstPoint = computed(() => pointAt(0))
 const lastPoint = computed(() => pointAt(props.points.length - 1))
-const overview = computed(() => props.points.length > 2000)
+const overview = computed(() => !props.durationMs && props.points.length > 2000)
 const drawnPoints = computed(() => {
+  if (props.durationMs) return reduceLivePoints(props.points)
   const points: PlotPoint[] = []
   const count = Math.min(props.points.length, 2000)
   for (let index = 0; index < count; index++) {
@@ -26,8 +28,9 @@ const drawnPoints = computed(() => {
   }
   return points
 })
-const startTime = computed(() => firstPoint.value?.time)
 const endTime = computed(() => lastPoint.value?.end ?? lastPoint.value?.time)
+const startTime = computed(() => props.durationMs && endTime.value !== undefined
+  ? endTime.value - props.durationMs : firstPoint.value?.time)
 const fixed = computed(() => {
   const time = fixedTime.value ?? endTime.value
   if (time !== undefined) return markerAt(time)
@@ -56,11 +59,19 @@ function draw() {
   const accent = style.color
   const { left, top } = plotInsets
   const right = width - plotInsets.right, bottom = height - plotInsets.bottom
-  const first = firstPoint.value
-  const last = lastPoint.value
-  if (!first || !last) return
-  const duration = Math.max(1, (last.end ?? last.time) - first.time)
-  const x = (time: number) => left + (time - first.time) / duration * (right - left)
+  const start = startTime.value, end = endTime.value
+  if (start === undefined || end === undefined) return
+  const duration = Math.max(1, end - start)
+  const x = (time: number) => left + (time - start) / duration * (right - left)
+
+  context.font = style.getPropertyValue('--plot-label-font').trim()
+  context.textBaseline = 'middle'
+  context.fillStyle = ink
+  context.textAlign = 'left'
+  const labelWidth = (right - left - 10) / 2
+  context.fillText(props.formatTime(start), left, height - 12, labelWidth)
+  context.textAlign = 'right'
+  context.fillText(props.formatTime(end), right, height - 12, labelWidth)
 
   let minimum = Infinity, maximum = -Infinity
   for (const point of drawnPoints.value) {
@@ -75,11 +86,7 @@ function draw() {
     maximum += margin
   }
   const y = (value: number) => bottom - (value - minimum) / (maximum - minimum) * (bottom - top)
-  context.font = style.getPropertyValue('--plot-label-font').trim()
   context.strokeStyle = line
-  context.fillStyle = ink
-  context.textAlign = 'right'
-  context.textBaseline = 'middle'
   for (let tick = 0; tick <= 4; tick++) {
     const value = minimum + (maximum - minimum) * tick / 4
     context.beginPath()
@@ -88,12 +95,6 @@ function draw() {
     context.stroke()
     context.fillText(numbers.value.format(value), left - 6, y(value), left - 10)
   }
-  context.textAlign = 'left'
-  const labelWidth = (right - left - 10) / 2
-  context.fillText(props.formatTime(first.time), left, height - 12, labelWidth)
-  context.textAlign = 'right'
-  context.fillText(props.formatTime(last.end ?? last.time), right, height - 12, labelWidth)
-
   context.strokeStyle = accent
   context.fillStyle = accent
   context.lineWidth = 2.35
@@ -130,6 +131,7 @@ function draw() {
 
 function markerAt(time: number) {
   if (startTime.value === undefined || time < startTime.value || endTime.value === undefined || time > endTime.value) return
+  if (firstPoint.value && time < firstPoint.value.time) return { time, index: -1, point: undefined }
   let low = 0, high = props.points.length - 1
   while (low < high) {
     const middle = Math.ceil((low + high) / 2)
@@ -182,7 +184,10 @@ onMounted(() => {
   draw()
 })
 onUnmounted(() => observer?.disconnect())
-watch([drawnPoints, locale, fixed, hover, canvas], draw, { flush: 'post' })
+watch(startTime, start => {
+  if (fixedTime.value !== undefined && start !== undefined && fixedTime.value < start) fixedTime.value = undefined
+})
+watch([drawnPoints, startTime, locale, fixed, hover, canvas], draw, { flush: 'post' })
 </script>
 
 <template>

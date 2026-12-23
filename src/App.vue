@@ -9,10 +9,15 @@ import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { createFetchJson } from './api/transports/fetch-json'
+import { createLiveHistory, periodsInMinutes } from './core/channels/live-history'
 import { simulateReadings } from './core/channels/demo'
 import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
 import {
+  defaultPeriodMinutes,
+  type DisplayPeriod,
+  loadDemoProfile,
+  storeDemoProfile,
   loadRecorderPreferences,
   isValidRefreshInterval,
   removeRecorderProfile,
@@ -31,34 +36,36 @@ const { t, locale } = useI18n()
 const languages = { uk: 'UA', en: 'EN' }
 const sections = { live: 'liveView', archive: 'archive.heading' } as const
 const sectionLinks = { live: '#monitoring', archive: '#archives' }
-const demo = { id: 'demo', name: '', origin: new URL('demo/', document.baseURI).href }
+const demo = shallowRef<RecorderProfile>({ id: 'demo', name: '', origin: new URL('demo/', document.baseURI).href })
 
 const readJson = createFetchJson()
 const profiles = shallowRef<RecorderProfile[]>([])
 const selectedId = ref('')
 const address = ref('')
-const isDemo = computed(() => address.value.trim() === demo.origin)
+const isDemo = computed(() => address.value.trim() === demo.value.origin)
 const recorderPicker = ref<InstanceType<typeof RecorderPicker>>()
 const pending = ref(false)
 const monitoring = ref(false)
 const view = ref<'live' | 'archive'>('live')
 const visible = ref(!document.hidden)
 const snapshot = shallowRef<Snapshot>()
-const historyLimit = 600
-const history = shallowRef<{ time: number; channels: LiveChannel[]; breakBefore: boolean }[]>([])
+let liveHistory = createLiveHistory()
+const history = shallowRef(liveHistory.view())
 let historyBreak = true
 const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
 const profileDialog = ref<HTMLDialogElement>()
 const draftName = ref('')
 const draftAddress = ref('')
+const draftPeriod = ref<DisplayPeriod>(defaultPeriodMinutes)
 const draftInterval = ref<number | string>(liveIntervalSeconds)
 const draftIntervalInvalid = ref(false)
 const draftInvalid = ref(false)
 const activeOrigin = shallowRef<URL>()
 
 try {
-  const saved = loadRecorderPreferences(window.localStorage, demo)
+  demo.value = loadDemoProfile(window.localStorage, demo.value)
+  const saved = loadRecorderPreferences(window.localStorage, demo.value)
   profiles.value = saved.profiles
   selectedId.value = saved.selected?.id ?? ''
   address.value = saved.selected?.origin ?? ''
@@ -83,7 +90,8 @@ const archiveRecorders = computed(() => {
   if (preferred && !byOrigin.has(preferred)) return [{ origin: preferred, name: '' }, ...byOrigin.values()]
   return [...byOrigin.values()]
 })
-const selectedProfile = computed(() => profiles.value.find((profile) => profile.id === selectedId.value))
+const selectedProfile = computed(() => isDemo.value ? demo.value : profiles.value.find(profile => profile.id === selectedId.value))
+const periodMinutes = computed(() => selectedProfile.value?.periodMinutes ?? defaultPeriodMinutes)
 const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
 const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
 watch(refreshIntervalSeconds, () => polling.intervalChanged())
@@ -127,15 +135,16 @@ function clearReadings() {
   stopMonitoring()
   activeOrigin.value = undefined
   snapshot.value = undefined
-  history.value = []
+  liveHistory = createLiveHistory()
+  history.value = liveHistory.view()
   error.value = undefined
 }
 
-const options = computed(() => [{ ...demo, name: t('demo') }, ...orderedProfiles.value])
+const options = computed(() => [{ ...demo.value, name: demo.value.name || t('demo') }, ...orderedProfiles.value])
 
 function updateAddress(value: string, chosenId?: string) {
   let normalized = value.trim()
-  if (normalized !== demo.origin) {
+  if (normalized !== demo.value.origin) {
     try { normalized = parseRecorderOrigin(value).origin } catch { /* Keep incomplete input. */ }
   }
   const profile = options.value.find(item => chosenId ? item.id === chosenId : item.origin === normalized)
@@ -152,6 +161,7 @@ function openProfileEditor() {
   draftName.value = selectedProfile.value?.name ?? ''
   draftAddress.value = address.value
   draftInterval.value = refreshIntervalSeconds.value
+  draftPeriod.value = periodMinutes.value
   draftIntervalInvalid.value = false
   draftInvalid.value = false
   storageIssue.value = false
@@ -171,6 +181,18 @@ function saveProfile() {
   draftInvalid.value = false
   draftIntervalInvalid.value = !isValidRefreshInterval(draftInterval.value)
   if (draftIntervalInvalid.value) return
+  const settings = {
+    name: draftName.value.trim(),
+    refreshIntervalSeconds: Number(draftInterval.value),
+    periodMinutes: draftPeriod.value,
+  }
+  if (isDemo.value) {
+    const profile = { ...demo.value, ...settings }
+    if (!withStorage(storage => storeDemoProfile(storage, profile))) return
+    demo.value = profile
+    profileDialog.value?.close()
+    return
+  }
   let origin: URL
   try {
     origin = parseRecorderOrigin(draftAddress.value)
@@ -182,9 +204,8 @@ function saveProfile() {
 
   const profile: RecorderProfile = {
     id: selectedProfile.value?.id ?? profiles.value.find(item => item.origin === origin.origin)?.id ?? crypto.randomUUID(),
-    name: draftName.value.trim(),
+    ...settings,
     origin: origin.origin,
-    refreshIntervalSeconds: Number(draftInterval.value),
   }
   if (!persistProfile(profile)) return
   if (activeOrigin.value?.origin !== profile.origin) clearReadings()
@@ -193,7 +214,7 @@ function saveProfile() {
 
 function deleteProfile() {
   const profile = selectedProfile.value
-  if (!profile || !window.confirm(t('confirmDelete', { name: profile.name || profile.origin }))) {
+  if (isDemo.value || !profile || !window.confirm(t('confirmDelete', { name: profile.name || profile.origin }))) {
     return
   }
   if (!withStorage((storage) => removeRecorderProfile(storage, profile.id))) return
@@ -210,7 +231,7 @@ function toggleMonitoring() {
   }
   let origin: URL
   try {
-    origin = isDemo.value ? new URL(demo.origin) : parseRecorderOrigin(address.value)
+    origin = isDemo.value ? new URL(demo.value.origin) : parseRecorderOrigin(address.value)
   } catch (failure) {
     if (!(failure instanceof RecorderError)) throw failure
     error.value = failure
@@ -243,11 +264,8 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       channels: isDemo.value ? simulateReadings(channels, receivedAt.getTime()) : channels,
       receivedAt,
     }
-    history.value = [...history.value.slice(1 - historyLimit), {
-      time: receivedAt.getTime(),
-      channels: snapshot.value.channels,
-      breakBefore: historyBreak,
-    }]
+    liveHistory.append(receivedAt.getTime(), snapshot.value.channels, historyBreak)
+    history.value = liveHistory.view()
     historyBreak = false
     error.value = undefined
     return true
@@ -294,7 +312,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
         <button type="submit" :disabled="!monitoring && !address.trim()">
           {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
         </button>
-        <button type="button" :disabled="isDemo" @click="openProfileEditor">{{ t('configure') }}</button>
+        <button type="button" @click="openProfileEditor">{{ t('configure') }}</button>
       </div>
       <p v-if="monitoring || snapshot" role="status">
         <template v-if="monitoring && !visible">{{ t('pausedHidden') }}</template>
@@ -317,6 +335,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
           <input
             id="profile-address"
             v-model="draftAddress"
+            :readonly="isDemo"
             type="text"
             inputmode="url"
             autocomplete="off"
@@ -350,9 +369,16 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
           />
           <p v-if="draftIntervalInvalid" id="profile-interval-error" role="alert">{{ t('invalidRefreshInterval') }}</p>
         </div>
+        <label>{{ t('plot.period') }}
+          <select id="profile-period" v-model="draftPeriod">
+            <option v-for="period in periodsInMinutes" :key="period" :value="period">
+              {{ t(`plot.periods.${period}`) }}
+            </option>
+          </select>
+        </label>
         <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
         <div class="row">
-          <button v-if="selectedProfile" type="button" @click="deleteProfile">{{ t('remove') }}</button>
+          <button v-if="selectedProfile && !isDemo" type="button" @click="deleteProfile">{{ t('remove') }}</button>
           <button type="button" @click="profileDialog?.close()">{{ t('cancel') }}</button>
           <button type="submit" :disabled="!draftAddress.trim()">{{ t('save') }}</button>
         </div>
@@ -360,7 +386,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     </dialog>
 
     <ChannelReadings v-if="snapshot" :snapshot="snapshot" :stale="!!error" />
-    <LiveChart :history="history" />
+    <LiveChart :history="history" :minutes="periodMinutes" />
     </div>
     <ArchiveView v-show="view === 'archive'" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder" />
   </main>

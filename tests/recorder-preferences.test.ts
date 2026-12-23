@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  loadDemoProfile,
+  storeDemoProfile,
   loadRecorderPreferences,
   removeRecorderProfile,
   storeInterfaceLanguage,
@@ -34,6 +36,28 @@ describe('recorder preferences', () => {
     expect(storage.getItem('lpz-recorder-tools:profile:line-one')).toBe(
       JSON.stringify({ name: profile.name, origin: profile.origin, refreshIntervalSeconds: 1 }),
     )
+  })
+
+  it('keeps display periods independent and restores the demo only at its built-in URL', () => {
+    const storage = new MemoryStorage()
+    const demo = { id: 'demo', name: '', origin: 'https://example.test/tools/demo/' }
+    storeDemoProfile(storage, {
+      ...demo, origin: 'https://other.test', name: 'Demo', periodMinutes: 2, refreshIntervalSeconds: 5,
+    })
+    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test', periodMinutes: 60 })
+    storeRecorderProfile(storage, { id: 'two', name: '', origin: 'http://two.test', periodMinutes: 300 })
+    storeRecorderSelection(storage, demo.id)
+    const saved = loadRecorderPreferences(storage, loadDemoProfile(storage, demo))
+    expect(saved.selected).toEqual({ ...demo, name: 'Demo', periodMinutes: 2, refreshIntervalSeconds: 5 })
+    expect(saved.profiles.map(p => p.periodMinutes)).toEqual([60, 300])
+  })
+
+  it('ignores unsupported periods without losing the recorder', () => {
+    const storage = new MemoryStorage()
+    storage.setItem('lpz-recorder-tools:profile:legacy', JSON.stringify({
+      name: 'Legacy', origin: 'http://recorder.test', periodMinutes: 7,
+    }))
+    expect(loadRecorderPreferences(storage).profiles[0].periodMinutes).toBeUndefined()
   })
 
   it('persists independent refresh intervals when editing a recorder', () => {
