@@ -1,10 +1,11 @@
-export const liveIntervalSeconds = 10
+export const liveIntervalSeconds = 1
 
 export function createLivePolling(
   read: (signal: AbortSignal) => Promise<boolean>,
   isVisible: () => boolean,
 ) {
   const interval = liveIntervalSeconds * 1000
+  const firstRetry = 20_000
   const maxDelay = 60_000
   let enabled = false
   let delay = interval
@@ -31,13 +32,16 @@ export function createLivePolling(
   async function run() {
     const controller = new AbortController()
     request = controller
+    let success = false
     try {
-      const success = await read(controller.signal)
-      if (!controller.signal.aborted) delay = success ? interval : Math.min(delay * 2, maxDelay)
+      success = await read(controller.signal)
     } catch {
-      if (!controller.signal.aborted) delay = Math.min(delay * 2, maxDelay)
+      // Treat a rejected read like any other failed attempt.
     } finally {
-      if (!controller.signal.aborted) dueAt = Date.now() + delay
+      if (!controller.signal.aborted) {
+        delay = success ? interval : Math.min(Math.max(firstRetry, delay * 2), maxDelay)
+        dueAt = Date.now() + delay
+      }
       request = undefined
       schedule()
     }

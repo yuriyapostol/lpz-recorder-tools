@@ -1,7 +1,9 @@
+import demoJson from '../public/demo/json?raw'
 import { describe, expect, it, vi } from 'vitest'
 import { readLiveChannels } from '../src/api/adapters/lpz-live'
 import { parseRecorderOrigin } from '../src/api/recorder-origin'
 import { createFetchJson } from '../src/api/transports/fetch-json'
+import { simulateReadings } from '../src/core/channels/demo'
 import liveFixture from './fixtures/live-channels.json'
 
 const origin = parseRecorderOrigin('recorder.test')
@@ -28,6 +30,20 @@ describe('recorder address', () => {
 })
 
 describe('live channels', () => {
+  it('reads the bundled demo under the application path and varies only its values', async () => {
+    const demo = new URL('https://example.test/tools/demo/')
+    const channels = await readLiveChannels(demo, async (url) => {
+      expect(url.href).toBe('https://example.test/tools/demo/json')
+      return JSON.parse(demoJson)
+    })
+    const first = simulateReadings(channels, 0)
+    const next = simulateReadings(channels, 10_000)
+    expect(next).not.toEqual(first)
+    expect(next.map(({ number, name, unit }) => ({ number, name, unit }))).toEqual(
+      channels.map(({ number, name, unit }) => ({ number, name, unit })),
+    )
+  })
+
   it('fetches the observed path and preserves device strings', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(liveFixture), {

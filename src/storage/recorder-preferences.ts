@@ -23,7 +23,7 @@ function decodeProfile(id: string, json: string): RecorderProfile | undefined {
   }
 }
 
-export function loadRecorderPreferences(storage: Storage) {
+export function loadRecorderPreferences(storage: Storage, demo?: RecorderProfile) {
   const profiles: RecorderProfile[] = []
   for (let index = 0; index < storage.length; index++) {
     const key = storage.key(index)
@@ -32,14 +32,14 @@ export function loadRecorderPreferences(storage: Storage) {
     const id = key.slice(profilePrefix.length)
     const json = storage.getItem(key)
     const profile = id && json ? decodeProfile(id, json) : undefined
-    if (profile) profiles.push(profile)
+    if (profile && id !== demo?.id) profiles.push(profile)
   }
 
   const selectedId = storage.getItem(selectionKey)
   const language: InterfaceLanguage = storage.getItem(languageKey) === 'en' ? 'en' : 'uk'
   return {
     profiles,
-    selected: profiles.find((profile) => profile.id === selectedId),
+    selected: demo?.id === selectedId ? demo : profiles.find((profile) => profile.id === selectedId),
     language,
   }
 }

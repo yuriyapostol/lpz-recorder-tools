@@ -11,7 +11,7 @@ export async function readLiveChannels(
   readJson: ReadJson,
   signal?: AbortSignal,
 ): Promise<LiveChannel[]> {
-  const data = await readJson(new URL('/json', origin), signal)
+  const data = await readJson(new URL('json', origin), signal)
   if (!isRecord(data) || !Array.isArray(data.channels)) {
     throw new RecorderError('invalidResponse')
   }

@@ -1,0 +1,8 @@
+{
+  "channels": [
+    { "Number": "1", "channelName": "Температура подачі", "channelValue": "62,4", "channelUnits": "°C" },
+    { "Number": "2", "channelName": "Температура повернення", "channelValue": "47,8", "channelUnits": "°C" },
+    { "Number": "3", "channelName": "Тиск", "channelValue": "2,35", "channelUnits": "бар" },
+    { "Number": "4", "channelName": "Витрата", "channelValue": "8,16", "channelUnits": "м³/год" }
+  ]
+}
