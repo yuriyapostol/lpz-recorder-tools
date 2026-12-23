@@ -1,9 +1,15 @@
 import { parseRecorderOrigin } from '../api/recorder-origin'
+import { liveIntervalSeconds } from '../core/channels/live-polling'
+
+export function isValidRefreshInterval(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 86400
+}
 
 export interface RecorderProfile {
   id: string
   name: string
   origin: string
+  refreshIntervalSeconds?: number
 }
 
 export type InterfaceLanguage = 'uk' | 'en'
@@ -17,7 +23,11 @@ function decodeProfile(id: string, json: string): RecorderProfile | undefined {
     const data = JSON.parse(json) as Partial<RecorderProfile> | null
     if (!data || typeof data.name !== 'string' || typeof data.origin !== 'string') return
 
-    return { id, name: data.name, origin: parseRecorderOrigin(data.origin).origin }
+    return {
+      id, name: data.name, origin: parseRecorderOrigin(data.origin).origin,
+      refreshIntervalSeconds: isValidRefreshInterval(data.refreshIntervalSeconds)
+        ? data.refreshIntervalSeconds : liveIntervalSeconds,
+    }
   } catch {
     return undefined
   }
@@ -46,7 +56,9 @@ export function loadRecorderPreferences(storage: Storage, demo?: RecorderProfile
 
 export function storeRecorderProfile(storage: Storage, profile: RecorderProfile) {
   const origin = parseRecorderOrigin(profile.origin).origin
-  storage.setItem(profilePrefix + profile.id, JSON.stringify({ name: profile.name.trim(), origin }))
+  const refreshIntervalSeconds = profile.refreshIntervalSeconds ?? liveIntervalSeconds
+  if (!isValidRefreshInterval(refreshIntervalSeconds)) throw new RangeError('invalidRefreshInterval')
+  storage.setItem(profilePrefix + profile.id, JSON.stringify({ name: profile.name.trim(), origin, refreshIntervalSeconds }))
 }
 
 export function removeRecorderProfile(storage: Storage, id: string) {

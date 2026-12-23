@@ -11,6 +11,7 @@ import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
 import {
   loadRecorderPreferences,
+  isValidRefreshInterval,
   removeRecorderProfile,
   storeInterfaceLanguage,
   storeRecorderProfile,
@@ -44,9 +45,10 @@ const storageIssue = ref(false)
 const profileDialog = ref<HTMLDialogElement>()
 const draftName = ref('')
 const draftAddress = ref('')
+const draftInterval = ref<number | string>(liveIntervalSeconds)
+const draftIntervalInvalid = ref(false)
 const draftInvalid = ref(false)
 let activeOrigin: URL | undefined
-const polling = createLivePolling(readCurrent, () => visible.value)
 
 try {
   const saved = loadRecorderPreferences(window.localStorage, demo)
@@ -64,6 +66,9 @@ const orderedProfiles = computed(() =>
   ),
 )
 const selectedProfile = computed(() => profiles.value.find((profile) => profile.id === selectedId.value))
+const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
+const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
+watch(refreshIntervalSeconds, () => polling.intervalChanged())
 const addressInvalid = computed(() => error.value?.code === 'invalidAddress')
 document.documentElement.lang = locale.value
 watch(locale, (language) => {
@@ -133,7 +138,11 @@ function moveOption(step: number) {
   document.getElementById(`recorder-${activeIndex.value}`)?.scrollIntoView({ block: 'nearest' })
 }
 
-function updateAddress(value: string, profile = options.value.find(item => item.origin === value.trim())) {
+function updateAddress(value: string, profile = options.value.find(item => {
+  if (item.origin === value.trim()) return true
+  if (item.id === demo.id) return false
+  try { return item.origin === parseRecorderOrigin(value).origin } catch { return false }
+})) {
   if (value !== address.value) clearReadings()
   address.value = value
   const id = profile?.id ?? ''
@@ -153,6 +162,8 @@ function chooseOption(index: number) {
 function openProfileEditor() {
   draftName.value = selectedProfile.value?.name ?? ''
   draftAddress.value = address.value
+  draftInterval.value = refreshIntervalSeconds.value
+  draftIntervalInvalid.value = false
   draftInvalid.value = false
   storageIssue.value = false
   profileDialog.value?.showModal()
@@ -160,6 +171,8 @@ function openProfileEditor() {
 
 function saveProfile() {
   draftInvalid.value = false
+  draftIntervalInvalid.value = !isValidRefreshInterval(draftInterval.value)
+  if (draftIntervalInvalid.value) return
   let origin: URL
   try {
     origin = parseRecorderOrigin(draftAddress.value)
@@ -173,6 +186,7 @@ function saveProfile() {
     id: selectedId.value || crypto.randomUUID(),
     name: draftName.value.trim(),
     origin: origin.origin,
+    refreshIntervalSeconds: Number(draftInterval.value),
   }
   if (!withStorage((storage) => storeRecorderProfile(storage, profile))) return
 
@@ -311,14 +325,14 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
         <button type="submit" :disabled="!monitoring && !address.trim()">
           {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
         </button>
-        <button type="button" :disabled="isDemo" @click="openProfileEditor">{{ t('save') }}</button>
+        <button type="button" :disabled="isDemo" @click="openProfileEditor">{{ selectedProfile ? t('edit') : t('save') }}</button>
       </div>
       <p v-if="monitoring || snapshot" role="status">
         <template v-if="monitoring && !visible">{{ t('pausedHidden') }}</template>
         <template v-else-if="!monitoring">{{ t('paused') }}</template>
         <template v-else-if="pending">{{ t('loading') }}</template>
         <template v-else-if="error">{{ t('retrying') }}</template>
-        <template v-else>{{ t('autoRefresh', { seconds: liveIntervalSeconds }) }}</template>
+        <template v-else>{{ t('autoRefresh', { seconds: refreshIntervalSeconds }) }}</template>
       </p>
       <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
       <p v-if="error" id="read-error" role="alert">
@@ -350,6 +364,22 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
         <div>
           <label for="profile-name">{{ t('recorderName') }}</label>
           <input id="profile-name" v-model="draftName" type="text" maxlength="100" />
+        </div>
+        <div>
+          <label for="profile-interval">{{ t('refreshInterval') }}</label>
+          <input
+            id="profile-interval"
+            v-model.number="draftInterval"
+            type="number"
+            min="1"
+            max="86400"
+            step="1"
+            required
+            :aria-invalid="draftIntervalInvalid || undefined"
+            :aria-describedby="draftIntervalInvalid ? 'profile-interval-error' : undefined"
+            @input="draftIntervalInvalid = false"
+          />
+          <p v-if="draftIntervalInvalid" id="profile-interval-error" role="alert">{{ t('invalidRefreshInterval') }}</p>
         </div>
         <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
         <div class="row">

@@ -25,15 +25,43 @@ describe('recorder preferences', () => {
     storeRecorderSelection(storage, 'line-one')
     storeInterfaceLanguage(storage, 'en')
 
-    const profile = { id: 'line-one', name: 'First line', origin: 'http://recorder.test:8080' }
+    const profile = { id: 'line-one', name: 'First line', origin: 'http://recorder.test:8080', refreshIntervalSeconds: 1 }
     expect(loadRecorderPreferences(storage)).toEqual({
       profiles: [profile],
       selected: profile,
       language: 'en',
     })
     expect(storage.getItem('lpz-recorder-tools:profile:line-one')).toBe(
-      JSON.stringify({ name: profile.name, origin: profile.origin }),
+      JSON.stringify({ name: profile.name, origin: profile.origin, refreshIntervalSeconds: 1 }),
     )
+  })
+
+  it('persists independent refresh intervals when editing a recorder', () => {
+    const storage = new MemoryStorage()
+    const first = { id: 'first', name: '', origin: 'http://first.test', refreshIntervalSeconds: 5 }
+    const second = { id: 'second', name: '', origin: 'http://second.test', refreshIntervalSeconds: 10 }
+    storeRecorderProfile(storage, first)
+    storeRecorderProfile(storage, second)
+    storeRecorderProfile(storage, { ...first, refreshIntervalSeconds: 3 })
+    expect(loadRecorderPreferences(storage).profiles).toEqual([
+      { ...first, refreshIntervalSeconds: 3 }, second,
+    ])
+  })
+
+  it.each([undefined, null, 0, -1, 1.5, '5', 86401])('defaults legacy or invalid stored intervals (%s) to one second', (interval) => {
+    const storage = new MemoryStorage()
+    storage.setItem('lpz-recorder-tools:profile:legacy', JSON.stringify({
+      name: 'Legacy', origin: 'http://recorder.test', refreshIntervalSeconds: interval,
+    }))
+    expect(loadRecorderPreferences(storage).profiles[0].refreshIntervalSeconds).toBe(1)
+  })
+
+  it.each([0, -1, 1.5, NaN, Infinity, 86401])('rejects invalid intervals (%s) before writing', (interval) => {
+    const storage = new MemoryStorage()
+    expect(() => storeRecorderProfile(storage, {
+      id: 'invalid', name: '', origin: 'http://recorder.test', refreshIntervalSeconds: interval,
+    })).toThrow('invalidRefreshInterval')
+    expect(storage.length).toBe(0)
   })
 
   it('edits and removes only the targeted profile', () => {
@@ -48,7 +76,7 @@ describe('recorder preferences', () => {
     expect(loadRecorderPreferences(storage).selected?.name).toBe('Renamed')
     removeRecorderProfile(storage, first.id)
     expect(loadRecorderPreferences(storage)).toEqual({
-      profiles: [second],
+      profiles: [{ ...second, refreshIntervalSeconds: 1 }],
       selected: undefined,
       language: 'uk',
     })

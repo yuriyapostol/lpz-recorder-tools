@@ -3,12 +3,14 @@ export const liveIntervalSeconds = 1
 export function createLivePolling(
   read: (signal: AbortSignal) => Promise<boolean>,
   isVisible: () => boolean,
+  getIntervalSeconds: () => number = () => liveIntervalSeconds,
 ) {
-  const interval = liveIntervalSeconds * 1000
+  const interval = () => getIntervalSeconds() * 1000
   const firstRetry = 20_000
   const maxDelay = 60_000
   let enabled = false
-  let delay = interval
+  let delay = interval()
+  let retrying = false
   let dueAt = 0
   let timer: ReturnType<typeof setTimeout> | undefined
   let request: AbortController | undefined
@@ -39,7 +41,8 @@ export function createLivePolling(
       // Treat a rejected read like any other failed attempt.
     } finally {
       if (!controller.signal.aborted) {
-        delay = success ? interval : Math.min(Math.max(firstRetry, delay * 2), maxDelay)
+        retrying = !success
+        delay = success ? interval() : Math.max(interval(), Math.min(Math.max(firstRetry, delay * 2), maxDelay))
         dueAt = Date.now() + delay
       }
       request = undefined
@@ -51,7 +54,8 @@ export function createLivePolling(
     start() {
       if (enabled) return
       enabled = true
-      delay = interval
+      retrying = false
+      delay = interval()
       dueAt = Date.now()
       schedule()
     },
@@ -59,6 +63,14 @@ export function createLivePolling(
       enabled = false
       clearTimer()
       request?.abort()
+    },
+    intervalChanged() {
+      if (retrying) return
+      delay = interval()
+      if (!enabled || request) return
+      clearTimer()
+      dueAt = Date.now() + delay
+      schedule()
     },
     visibilityChanged() {
       if (!isVisible()) {
