@@ -16,6 +16,7 @@ const props = defineProps<{
   recorders: readonly { origin: string; name: string; id?: string; collapsedChannels?: string[] }[]
   defaultRecorder: string
   demoOrigin: string
+  dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
 const { t } = useI18n()
@@ -178,7 +179,7 @@ function exportOriginal() {
         <ExportDialog :formats="['lpr']" :create-file="exportOriginal" />
       </template>
       <ArchiveChannel v-for="chain in source.archive.chains" :key="`${revision}:${chain[0].offset}`"
-        :recorder="sourceRecorder" :bounds="bounds" :chain="chain" :source="source"
+        :recorder="sourceRecorder" :bounds="bounds" :chain="chain" :source="source" :dynamic-scale="dynamicScale"
         @collapse="(id, channels) => emit('collapse', id, channels)" />
     </div>
   </section>

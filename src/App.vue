@@ -6,15 +6,21 @@ import ChannelReadings from './ChannelReadings.vue'
 import LiveChart from './LiveChart.vue'
 import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
 import RecorderInput from './RecorderInput.vue'
+import { demoArchive } from './api/adapters/demo-archive'
+import { probeRecorderClock, readMonitoringArchive } from './api/adapters/lpz-monitoring-archive'
 import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { createFetchJson } from './api/transports/fetch-json'
-import { defaultPeriodSeconds } from './core/channels/duration'
+import { archivedReadings, archiveClockTime, createBackfillQueue } from './core/channels/archive-backfill'
+import type { BackfillCoverage } from './core/channels/archive-backfill'
+import { defaultPeriodSeconds, secondsPerDay } from './core/channels/duration'
 import { createLiveHistory } from './core/channels/live-history'
 import { simulateReadings } from './core/channels/demo'
 import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
+import { mergePlotScales, type KnownPlotScale } from './core/channels/plot'
+import { parseLprArchive } from './parsers/lpr'
 import {
   loadDemoProfile,
   storeDemoProfile,
@@ -23,6 +29,10 @@ import {
   storeInterfaceLanguage,
   storeRecorderProfile,
   storeRecorderSelection,
+  loadChannelScales,
+  storeChannelScales,
+  loadDynamicPlotScale,
+  storeDynamicPlotScale,
 } from './storage/recorder-preferences'
 import type { RecorderProfile } from './storage/recorder-preferences'
 
@@ -51,10 +61,23 @@ const snapshot = shallowRef<Snapshot>()
 let liveHistory = createLiveHistory()
 const history = shallowRef(liveHistory.view())
 let historyBreak = true
+let backfill = createBackfillQueue()
+let backfillTimer: ReturnType<typeof setTimeout> | undefined
+let backfillDue = Infinity
+let backfillRequest: AbortController | undefined
+let nextBackfillAt = 0
+let backfillFailures = 0
+let backfillReady = false
+let recorderClock: number | undefined
+const clockUnavailable = ref(false)
+const backfillStatus = shallowRef(backfill.summary(-Infinity))
+const suggestedChannels = shallowRef<string[]>()
 const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
 const profileDialog = ref<InstanceType<typeof RecorderSettingsDialog>>()
 const activeOrigin = shallowRef<URL>()
+const channelScales = shallowRef<Record<string, KnownPlotScale>>({})
+const dynamicPlotScale = ref(false)
 
 try {
   demo.value = loadDemoProfile(window.localStorage, demo.value)
@@ -63,6 +86,7 @@ try {
   selectedId.value = saved.selected?.id ?? ''
   address.value = saved.selected?.origin ?? ''
   locale.value = saved.language
+  dynamicPlotScale.value = loadDynamicPlotScale(window.localStorage)
 } catch {
   storageIssue.value = true
 }
@@ -85,10 +109,36 @@ const archiveRecorders = computed(() => {
   return [...byOrigin.values()]
 })
 const selectedProfile = computed(() => isDemo.value ? demo.value : profiles.value.find(profile => profile.id === selectedId.value))
+watch([() => selectedProfile.value?.id, () => selectedProfile.value?.origin], () => {
+  channelScales.value = {}
+  const profile = selectedProfile.value
+  if (profile) withStorage(storage => { channelScales.value = loadChannelScales(storage, profile) })
+}, { immediate: true })
+watch(dynamicPlotScale, value => withStorage(storage => storeDynamicPlotScale(storage, value)))
 const periodSeconds = computed(() => selectedProfile.value?.periodSeconds ?? defaultPeriodSeconds)
+const backfillMessage = computed(() => {
+  const { loading, pending, received, unavailable } = backfillStatus.value
+  if (loading) return 'backfill.loading'
+  if (clockUnavailable.value) return received ? 'backfill.partial' : 'backfill.incomplete'
+  if (pending) return 'backfill.pending'
+  if (unavailable) return received ? 'backfill.partial' : 'backfill.incomplete'
+  if (received) return 'backfill.done'
+})
+const chartProfile = computed(() => {
+  const profile = selectedProfile.value
+  if (!profile || profile.collapsedChannels !== undefined || !suggestedChannels.value) return profile
+  const shown = new Set(suggestedChannels.value)
+  const collapsedChannels = [...new Set(history.value.options.map(entry => entry.channel.number))]
+    .filter(number => !shown.has(number))
+  return { ...profile, collapsedChannels }
+})
 const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
 const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
 watch(refreshIntervalSeconds, () => polling.intervalChanged())
+watch(periodSeconds, () => {
+  planBackfill()
+  scheduleBackfill()
+})
 const addressInvalid = computed(() => error.value?.code === 'invalidAddress')
 document.documentElement.lang = locale.value
 watch(locale, (language) => {
@@ -98,7 +148,10 @@ watch(locale, (language) => {
 
 function updateVisibility() {
   visible.value = !document.hidden
-  if (!visible.value) historyBreak = true
+  if (!visible.value) {
+    historyBreak = true
+    pauseBackfill()
+  }
   polling.visibilityChanged()
 }
 
@@ -106,6 +159,7 @@ onMounted(() => document.addEventListener('visibilitychange', updateVisibility))
 onUnmounted(() => {
   document.removeEventListener('visibilitychange', updateVisibility)
   polling.stop()
+  pauseBackfill()
 })
 
 function withStorage(operation: (storage: Storage) => void) {
@@ -123,6 +177,7 @@ function stopMonitoring() {
   monitoring.value = false
   historyBreak = true
   polling.stop()
+  pauseBackfill()
 }
 
 function clearReadings() {
@@ -130,10 +185,126 @@ function clearReadings() {
   activeOrigin.value = undefined
   snapshot.value = undefined
   liveHistory = createLiveHistory()
+  resetBackfill()
   history.value = liveHistory.view()
   error.value = undefined
 }
 
+function pauseBackfill() {
+  backfillReady = false
+  clearTimeout(backfillTimer)
+  backfillTimer = undefined
+  backfillDue = Infinity
+  backfillRequest?.abort()
+}
+
+function resetBackfill() {
+  pauseBackfill()
+  backfill = createBackfillQueue()
+  backfillStatus.value = backfill.summary(-Infinity)
+  suggestedChannels.value = undefined
+  nextBackfillAt = 0
+  backfillFailures = 0
+  recorderClock = undefined
+  clockUnavailable.value = false
+  liveHistory.clearArchive()
+}
+
+function planBackfill() {
+  const latest = snapshot.value?.receivedAt.getTime()
+  if (latest === undefined) return
+  for (const range of liveHistory.interruptions(latest - periodSeconds.value * 1000)) {
+    backfill.add(range.start, range.end)
+  }
+}
+
+function scheduleBackfill() {
+  const latest = snapshot.value?.receivedAt.getTime()
+  if (latest === undefined) return
+  const from = latest - periodSeconds.value * 1000
+  backfillStatus.value = backfill.summary(from)
+  if (!backfillReady || backfillRequest || clockUnavailable.value) return
+  const due = Math.max(backfill.nextDue(from), nextBackfillAt)
+  if (due === backfillDue) return
+  clearTimeout(backfillTimer)
+  backfillTimer = undefined
+  backfillDue = due
+  if (Number.isFinite(due)) {
+    backfillTimer = setTimeout(() => {
+      backfillTimer = undefined
+      backfillDue = Infinity
+      void readBackfill()
+    }, Math.max(0, due - Date.now()))
+  }
+}
+
+async function readBackfill() {
+  const current = snapshot.value
+  const origin = activeOrigin.value
+  if (!current || !origin || !backfillReady || backfillRequest) return
+  const latestTime = current.receivedAt.getTime()
+  const now = Date.now()
+  if (now - latestTime > refreshIntervalSeconds.value * 1000 + 2000) return
+  const from = latestTime - periodSeconds.value * 1000
+  const queue = backfill
+  const range = queue.next(from, now)
+  if (!range) return
+  const controller = new AbortController()
+  const { signal } = controller
+  backfillRequest = controller
+  queue.begin(range)
+  scheduleBackfill()
+  let result: BackfillCoverage | 'error' | 'canceled' | 'clock' = 'error'
+  try {
+    const demoMode = isDemo.value
+    if (!demoMode && recorderClock === undefined) {
+      const observed = await probeRecorderClock(origin, signal)
+      signal.throwIfAborted()
+      recorderClock = observed
+    }
+    const offset = demoMode ? 0 : recorderClock
+    if (offset === undefined) {
+      result = 'clock'
+      return
+    }
+    let archive
+    if (demoMode) {
+      const request = demoArchive(origin, archiveClockTime(range.start, 0), archiveClockTime(range.end, 0))
+      archive = parseLprArchive(new Uint8Array(await (await request.read(signal)).arrayBuffer()))
+    } else {
+      const response = await readMonitoringArchive(origin, range, offset, signal)
+      if (response.clock === undefined) throw new RecorderError('invalidResponse')
+      if (Math.abs(response.clock - offset) > 2) {
+        recorderClock = response.clock
+        return
+      }
+      archive = response.archive
+    }
+    signal.throwIfAborted()
+    const latest = snapshot.value ?? current
+    const readings = archivedReadings(archive, latest.channels, range, offset)
+    rememberChannelScales(origin, readings.scales)
+    liveHistory.addArchive(readings.points, latest.receivedAt.getTime() - secondsPerDay * 1000)
+    history.value = liveHistory.view()
+    suggestedChannels.value ??= readings.suggestedChannels
+    result = readings.coverage
+  } catch {
+    if (signal.aborted) result = 'canceled'
+    else if (!isDemo.value) recorderClock = undefined
+  } finally {
+    const finishedAt = Date.now()
+    queue.finish(range, result === 'clock' ? 'canceled' : result, finishedAt)
+    if (queue === backfill) {
+      if (result === 'error' || result === 'clock') backfillFailures += 1
+      else if (result !== 'canceled') backfillFailures = 0
+      if (backfillFailures >= 3 && !isDemo.value && recorderClock === undefined) clockUnavailable.value = true
+      const delay = clockUnavailable.value ? 300_000 : backfillFailures ? Math.min(20_000 * backfillFailures, 60_000) : 3000
+      nextBackfillAt = finishedAt + delay
+    }
+    backfillRequest = undefined
+    scheduleBackfill()
+  }
+}
 
 function updateAddress(value: string, chosenId?: string) {
   let normalized = value.trim()
@@ -155,6 +326,19 @@ function openProfileEditor() {
   profileDialog.value?.showModal()
 }
 
+function rememberChannelScales(origin: URL, incoming: ReadonlyMap<string, KnownPlotScale>) {
+  const profile = selectedProfile.value
+  if (!profile || new URL(profile.origin).href !== origin.href) return
+  const merged = mergePlotScales(channelScales.value, incoming)
+  if (merged === channelScales.value) return
+  channelScales.value = merged
+  withStorage(storage => {
+    const saved = loadChannelScales(storage, profile)
+    const latest = mergePlotScales(saved, Object.entries(merged))
+    if (latest !== saved) storeChannelScales(storage, profile, latest)
+    channelScales.value = latest
+  })
+}
 function persistProfile(profile: RecorderProfile) {
   if (!withStorage((storage) => storeRecorderProfile(storage, profile))) return false
   profiles.value = [...profiles.value.filter((entry) => entry.id !== profile.id), profile]
@@ -177,22 +361,22 @@ function saveCollapsedChannels(id: string, collapsedChannels: string[]) {
   withStorage(storage => storeRecorderProfile(storage, updated))
 }
 
-function saveProfile(settings: Omit<RecorderProfile, 'id'>) {
+function saveProfile(settings: Omit<RecorderProfile, 'id'>, dynamicScale: boolean) {
   if (isDemo.value) {
     const profile = { ...demo.value, ...settings }
     if (!withStorage(storage => storeDemoProfile(storage, profile))) return
     demo.value = profile
-    profileDialog.value?.close()
-    return
+  } else {
+    const previous = selectedProfile.value ?? profiles.value.find(item => item.origin === settings.origin)
+    const profile = {
+      ...settings,
+      collapsedChannels: previous?.collapsedChannels,
+      id: previous?.id ?? crypto.randomUUID(),
+    }
+    if (!persistProfile(profile)) return
+    if (activeOrigin.value?.origin !== profile.origin) clearReadings()
   }
-  const previous = selectedProfile.value ?? profiles.value.find(item => item.origin === settings.origin)
-  const profile = {
-    ...settings,
-    collapsedChannels: previous?.collapsedChannels,
-    id: previous?.id ?? crypto.randomUUID(),
-  }
-  if (!persistProfile(profile)) return
-  if (activeOrigin.value?.origin !== profile.origin) clearReadings()
+  dynamicPlotScale.value = dynamicScale
   profileDialog.value?.close()
 }
 
@@ -244,11 +428,31 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     const channels = await readLiveChannels(origin, readJson, signal)
     if (signal.aborted) return false
     const receivedAt = new Date()
+    const previous = snapshot.value?.receivedAt.getTime()
+    const time = receivedAt.getTime()
+    if (previous !== undefined && time < previous) {
+      resetBackfill()
+      liveHistory = createLiveHistory()
+    }
+    const interrupted = historyBreak || (previous !== undefined && time - previous > refreshIntervalSeconds.value * 1000 + 2000)
     snapshot.value = {
       channels: isDemo.value ? simulateReadings(channels, receivedAt.getTime()) : channels,
       receivedAt,
     }
-    liveHistory.append(receivedAt.getTime(), snapshot.value.channels, historyBreak)
+    liveHistory.append(time, snapshot.value.channels, interrupted)
+    if (clockUnavailable.value && (interrupted || time >= nextBackfillAt)) {
+      clockUnavailable.value = false
+      backfillFailures = 0
+      nextBackfillAt = 0
+    }
+    const windowStart = time - periodSeconds.value * 1000
+    if (previous === undefined || time < previous) backfill.add(windowStart, time)
+    else if (interrupted) backfill.add(Math.max(windowStart, previous + 1), time)
+    const keepFrom = time - secondsPerDay * 1000
+    backfill.prune(keepFrom)
+    liveHistory.pruneArchive(keepFrom)
+    backfillReady = true
+    scheduleBackfill()
     history.value = liveHistory.view()
     historyBreak = false
     error.value = undefined
@@ -256,6 +460,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
   } catch (failure) {
     if (!signal.aborted) {
       historyBreak = true
+      pauseBackfill()
       error.value = failure instanceof RecorderError ? failure : new RecorderError('network')
     }
     return false
@@ -297,7 +502,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
           <button type="submit" :disabled="!monitoring && !address.trim()">
             {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
           </button>
-          <button type="button" @click="openProfileEditor">{{ t('configure') }}</button>
+          <button type="button" @click="openProfileEditor()">{{ t('configure') }}</button>
         </div>
       </div>
       <p v-if="monitoring || snapshot" role="status">
@@ -314,13 +519,16 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     </form>
 
     <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
-      :is-demo="isDemo" :storage-issue="storageIssue" @save="saveProfile" @remove="deleteProfile" />
+      :is-demo="isDemo" :storage-issue="storageIssue" :dynamic-scale="dynamicPlotScale" @save="saveProfile" @remove="deleteProfile" />
 
     <ChannelReadings v-if="snapshot" :snapshot="snapshot" :stale="!!error" />
-    <LiveChart :key="selectedId" :history="history" :seconds="periodSeconds" :recorder="selectedProfile"
+    <p v-if="snapshot && monitoring && visible && backfillMessage" role="status">{{ t(backfillMessage) }}</p>
+    <LiveChart :key="selectedId" :dynamic-scale="dynamicPlotScale" :scales="channelScales"
+      :history="history" :seconds="periodSeconds" :recorder="chartProfile"
       @collapse="saveCollapsedChannels" />
     </div>
-    <ArchiveView v-show="view === 'archive'" :demo-origin="demo.origin" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder"
+    <ArchiveView v-show="view === 'archive'" :dynamic-scale="dynamicPlotScale"
+      :demo-origin="demo.origin" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder"
       @collapse="saveCollapsedChannels" />
   </main>
 </template>

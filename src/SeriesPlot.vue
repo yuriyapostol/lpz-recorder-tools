@@ -2,14 +2,15 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { resetMarkers, usePlotMarkers } from './plot-markers'
-import { orderedRange, plotExtrema, reduceLivePoints, type PlotPoint, type PlotPoints } from './core/channels/plot'
+import { orderedRange, plotExtrema, plotScale, reduceLivePoints, type PlotPoint, type PlotPoints, type PlotScale } from './core/channels/plot'
 
 const props = defineProps<{
   points: PlotPoints
   durationMs?: number
   bounds?: { start: number; end: number }
   label: string
-  formatTime: (time: number) => string
+  recorderClock?: boolean
+  scale?: PlotScale
 }>()
 const { t, locale } = useI18n()
 const canvas = ref<HTMLCanvasElement>()
@@ -22,6 +23,7 @@ const lastPoint = computed(() => pointAt(props.points.length - 1))
 const overview = computed(() => !props.durationMs && props.points.length > 2000)
 const livePoints = computed(() => props.durationMs ? reduceLivePoints(props.points) : undefined)
 const extrema = computed(() => plotExtrema(livePoints.value ?? props.points))
+const valueScale = computed(() => plotScale(extrema.value, props.scale))
 const drawnPoints = computed(() => {
   if (livePoints.value) return livePoints.value
   const points: PlotPoint[] = []
@@ -61,6 +63,16 @@ const metrics = computed(() => {
   ]
 })
 const numbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 6 }))
+const dates = computed(() => new Intl.DateTimeFormat(locale.value, {
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  // LPR stores wall-clock fields. Display those fields without shifting to the browser's zone.
+  timeZone: props.recorderClock ? 'UTC' : undefined,
+}))
+function formatTime(time: number) {
+  const date = new Date(Math.round(time / 1000) * 1000)
+  return Number.isFinite(date.getTime()) ? dates.value.format(date) : '—'
+}
 let observer: ResizeObserver | undefined
 
 function draw() {
@@ -90,9 +102,9 @@ function draw() {
   if (!highlight.value) {
     const labelWidth = (right - left - 10) / 2
     context.textAlign = 'left'
-    context.fillText(props.formatTime(start), left, height - 12, labelWidth)
+    context.fillText(formatTime(start), left, height - 12, labelWidth)
     context.textAlign = 'right'
-    context.fillText(props.formatTime(end), right, height - 12, labelWidth)
+    context.fillText(formatTime(end), right, height - 12, labelWidth)
   }
   context.textAlign = 'right'
 
@@ -109,20 +121,12 @@ function draw() {
     context.restore()
   }
 
-  let minimum = Infinity, maximum = -Infinity
-  for (const group of extrema.value) {
-    minimum = Math.min(minimum, group.minimum.value!)
-    maximum = Math.max(maximum, group.maximum.value!)
-  }
-  if (minimum === Infinity) {
+  const range = valueScale.value
+  if (!range) {
     drawMarkers(context, ink, x, top, bottom)
     return
   }
-  if (minimum === maximum) {
-    const margin = Math.max(0.001, Math.abs(minimum) * 0.05)
-    minimum -= margin
-    maximum += margin
-  }
+  const { minimum, maximum } = range
   const y = (value: number) => bottom - (value - minimum) / (maximum - minimum) * (bottom - top)
   context.strokeStyle = line
   for (let tick = 0; tick <= 4; tick++) {
@@ -302,7 +306,7 @@ watch(startTime, start => {
   if (markers.fixed !== undefined && start !== undefined && markers.fixed < start) markers.fixed = undefined
   if (hoverFraction.value !== undefined) syncHover()
 }, { immediate: true })
-watch([drawnPoints, startTime, locale, fixed, hover, highlight, canvas], draw, { flush: 'post' })
+watch([drawnPoints, valueScale, startTime, dates, fixed, hover, highlight, canvas], draw, { flush: 'post' })
 </script>
 
 <template>

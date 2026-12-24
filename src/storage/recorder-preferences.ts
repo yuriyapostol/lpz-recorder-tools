@@ -1,6 +1,7 @@
 import { parseRecorderOrigin } from '../api/recorder-origin'
 import { validSeconds, validUnit, type TimeUnit } from '../core/channels/duration'
 import { liveIntervalSeconds } from '../core/channels/live-polling'
+import type { KnownPlotScale } from '../core/channels/plot'
 
 export interface RecorderProfile {
   id: string
@@ -18,6 +19,38 @@ export type InterfaceLanguage = 'uk' | 'en'
 const profilePrefix = 'lpz-recorder-tools:profile:'
 const languageKey = 'lpz-recorder-tools:language'
 const selectionKey = 'lpz-recorder-tools:selection'
+const dynamicScaleKey = 'lpz-recorder-tools:dynamic-plot-scale'
+const scalePrefix = 'lpz-recorder-tools:scales:'
+
+export function loadDynamicPlotScale(storage: Storage) {
+  return storage.getItem(dynamicScaleKey) === 'on'
+}
+
+export function storeDynamicPlotScale(storage: Storage, dynamic: boolean) {
+  if (dynamic) storage.setItem(dynamicScaleKey, 'on')
+  else storage.removeItem(dynamicScaleKey)
+}
+
+export function loadChannelScales(storage: Storage, profile: RecorderProfile): Record<string, KnownPlotScale> {
+  const raw = storage.getItem(scalePrefix + profile.id)
+  try {
+    const saved = JSON.parse(raw ?? 'null') as {
+      origin?: string; scales?: Record<string, KnownPlotScale>
+    } | null
+    if (saved?.origin !== profile.origin || !saved.scales || typeof saved.scales !== 'object') return {}
+    return Object.fromEntries(Object.entries(saved.scales).filter(([, scale]) =>
+      scale && Number.isFinite(scale.minimum) && Number.isFinite(scale.maximum) &&
+      scale.minimum < scale.maximum && Number.isFinite(scale.observedAt)))
+  } catch {
+    return {}
+  }
+}
+
+export function storeChannelScales(
+  storage: Storage, profile: RecorderProfile, scales: Record<string, KnownPlotScale>,
+) {
+  storage.setItem(scalePrefix + profile.id, JSON.stringify({ origin: profile.origin, scales }))
+}
 
 function decodeProfile(id: string, json: string, demoOrigin?: string): RecorderProfile | undefined {
   try {
@@ -97,6 +130,7 @@ export function storeRecorderProfile(storage: Storage, profile: RecorderProfile)
 
 export function removeRecorderProfile(storage: Storage, id: string) {
   storage.removeItem(profilePrefix + id)
+  storage.removeItem(scalePrefix + id)
 }
 
 export function storeRecorderSelection(storage: Storage, id: string) {

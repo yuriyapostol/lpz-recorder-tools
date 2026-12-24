@@ -34,6 +34,13 @@ export const messages = {
     unit: 'Одиниця',
     workspace: 'Розділи',
     liveView: 'Моніторинг',
+    backfill: {
+      loading: 'Підвантажуємо архів для графіків…',
+      pending: 'Очікуємо на дозаповнення графіків з архіву.',
+      incomplete: 'Для деяких періодів архівні відліки недоступні.',
+      partial: 'Архів додано. Для деяких періодів відліків бракує.',
+      done: 'Архівні відліки додано до графіків.',
+    },
     archive: {
       heading: 'Архів',
       data: 'Джерело архівних даних',
@@ -72,6 +79,7 @@ export const messages = {
       formats: { csv: 'CSV', json: 'JSON', lpr: 'Оригінальний LPR' },
     },
     plot: {
+      dynamicScale: 'Динамічний масштаб',
       period: 'Період відображення',
       live: 'Графіки поточних даних',
       current: 'Останнє',
@@ -128,6 +136,13 @@ export const messages = {
     unit: 'Unit',
     workspace: 'Sections',
     liveView: 'Monitoring',
+    backfill: {
+      loading: 'Loading archive readings for the charts…',
+      pending: 'Waiting to fill chart gaps from the archive.',
+      incomplete: 'Archive readings are unavailable for some time ranges.',
+      partial: 'Archive readings added. Some time ranges still have gaps.',
+      done: 'Archive readings added to charts.',
+    },
     archive: {
       heading: 'Archive',
       data: 'Archive data source',
@@ -166,6 +181,7 @@ export const messages = {
       formats: { csv: 'CSV', json: 'JSON', lpr: 'Original LPR' },
     },
     plot: {
+      dynamicScale: 'Dynamic scale',
       period: 'Display period',
       live: 'Live charts',
       current: 'Latest',

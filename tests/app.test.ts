@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSSRApp } from 'vue'
+import { createSSRApp, h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
 import App from '../src/App.vue'
 import { messages } from '../src/locales/messages'
+import { providePlotMarkers } from '../src/plot-markers'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -37,6 +38,9 @@ describe('recorder form', () => {
     expect(html.match(/aria-label="Одиниця часу/g)).toHaveLength(2)
     const dialogs = [...html.matchAll(/<dialog[^>]*aria-labelledby="([^"]+)"[^>]*>(.*?)<\/dialog>/gs)]
     expect(dialogs).toHaveLength(2)
+    const settings = dialogs.find(([, , content]) => content.includes(messages.uk.recorderSettings))
+    expect(settings?.[2]).toContain(messages.uk.plot.dynamicScale)
+    expect(html.match(/class="plot-scale-toggle"/g)).toHaveLength(1)
     expect(new Set(dialogs.map(match => match[1])).size).toBe(2)
     for (const [, titleId, content] of dialogs) {
       expect(content).toContain(`<h2 id="${titleId}">`)
@@ -66,6 +70,7 @@ describe('live channel panels', () => {
     const html = await renderToString(app)
     expect(html.match(/class="channel-toggle"/g)).toHaveLength(3)
     expect(html.match(/<canvas/g)).toHaveLength(2)
+    expect(html).not.toContain('class="plot-scale-toggle"')
     expect(html).toContain('Pressure<small>Channel 2</small>')
     expect(html).not.toContain('5 bar')
     expect(html).toContain('3 L')
@@ -75,4 +80,23 @@ describe('live channel panels', () => {
     expect(html).not.toContain(messages.en.plot.maximum)
     expect(html.match(/class="export-action"/g)).toHaveLength(3)
   })
+})
+
+it.each(['uk', 'en'])('uses the same %s plot format for local and recorder clock fields', async (locale) => {
+  const { default: SeriesPlot } = await import('../src/SeriesPlot.vue')
+  const local = new Date(2026, 11, 24, 23, 59, 59, 500).getTime()
+  const wallClock = Date.UTC(2026, 11, 24, 23, 59, 59, 500)
+  async function renderTime(time: number, recorderClock: boolean) {
+    const app = createSSRApp({
+      setup() {
+        providePlotMarkers()
+        return () => h(SeriesPlot, { points: [{ time, value: 1 }], label: 'Test', recorderClock })
+      },
+    })
+    app.use(createI18n({ legacy: false, locale, messages }))
+    return (await renderToString(app)).match(/class="plot-reading-time">([^<]+)</)?.[1]
+  }
+  const archive = await renderTime(wallClock, true)
+  expect(archive).toContain('00:00:00')
+  expect(await renderTime(local, false)).toBe(archive)
 })

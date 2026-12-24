@@ -101,6 +101,13 @@ nav.header-switch [aria-current="page"] {
 .archive-actions [hidden] { display: none; }
 .archive-result p { margin: 0; }
 .archive-result { display: grid; grid-template-columns: minmax(0, 1fr); }
+.plot-scale-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  width: fit-content;
+  margin-block: .5rem;
+}
 dialog.archive-table-dialog { width: min(44rem, 96vw); }
 .archive-table-dialog form { padding: clamp(.75rem, 3vw, 1.25rem); }
 .archive-table-dialog h2 { overflow-wrap: anywhere; }

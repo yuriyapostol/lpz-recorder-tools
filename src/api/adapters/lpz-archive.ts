@@ -35,6 +35,13 @@ export function recorderArchive(origin: URL, from: string, to: string, fetcher?:
   return {
     name,
     read: (signal?: AbortSignal) => createFetchResponse(fetcher)(url, readArchiveBody, signal),
+    readTimed(signal: AbortSignal) {
+      const sentAt = Date.now()
+      return createFetchResponse(fetcher)(url, async response => {
+        const receivedAt = Date.now()
+        return { blob: await readArchiveBody(response), sentAt, receivedAt }
+      }, signal)
+    },
     write: (destination: () => Promise<WritableStream<Uint8Array>>, signal?: AbortSignal) =>
       createWriteArchive(fetcher)(url, destination, signal),
   }

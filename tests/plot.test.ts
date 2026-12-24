@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { formatArchiveSeconds, formatArchiveTime } from '../src/core/archives/archive-time'
-import { orderedRange, plotExtrema } from '../src/core/channels/plot'
+import { mergePlotScales, orderedRange, plotExtrema, plotScale } from '../src/core/channels/plot'
 
 describe('channel statistics', () => {
   it('includes both selection endpoints in either drag direction, ignoring gaps and retaining first ties', () => {
@@ -36,4 +36,21 @@ it('rounds archive timestamps for display only, including rollover at midnight',
   expect(formatArchiveSeconds(86_399_499_999n)).toBe('1970-01-01 23:59:59')
   expect(formatArchiveSeconds(86_399_500_000n)).toBe('1970-01-02 00:00:00')
   expect(formatArchiveTime(86_399_500_001n)).toBe('1970-01-01 23:59:59.500001')
+})
+
+it('keeps the configured scale visible and includes readings outside it', () => {
+  const configured = { minimum: 0, maximum: 20 }
+  const points = plotExtrema([{ time: 0, value: 3 }, { time: 1, value: 9 }])
+  expect(plotScale(points, configured)).toEqual(configured)
+  expect(plotScale([], configured)).toEqual(configured)
+  expect(plotScale(points)).toEqual({ minimum: 3, maximum: 9 })
+  expect(plotScale(plotExtrema([{ time: 0, value: 25 }]), configured)).toEqual({ minimum: 0, maximum: 25 })
+})
+
+it('only replaces a cached channel scale with a newer observation', () => {
+  const newest = { minimum: 0, maximum: 25, observedAt: 3000 }
+  const initial = { flow: { minimum: 0, maximum: 20, observedAt: 2000 } }
+  const older = { minimum: 0, maximum: 10, observedAt: 1000 }
+  expect(mergePlotScales(initial, [['flow', older]])).toBe(initial)
+  expect(mergePlotScales(initial, [['flow', newest], ['flow', older]])).toEqual({ flow: newest })
 })

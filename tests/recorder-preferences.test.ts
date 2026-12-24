@@ -3,6 +3,10 @@ import {
   loadDemoProfile,
   storeDemoProfile,
   loadRecorderPreferences,
+  loadChannelScales,
+  storeChannelScales,
+  loadDynamicPlotScale,
+  storeDynamicPlotScale,
   removeRecorderProfile,
   storeInterfaceLanguage,
   storeRecorderProfile,
@@ -21,6 +25,20 @@ class MemoryStorage implements Storage {
 }
 
 describe('recorder preferences', () => {
+  it('restores plot scales only for the original recorder and remembers the dynamic mode', () => {
+    const storage = new MemoryStorage()
+    const profile = { id: 'one', name: '', origin: 'http://one.test' }
+    const scales = { '["1","Flow","L"]': { minimum: 5, maximum: 20, observedAt: 1000 } }
+    expect(loadChannelScales(storage, profile)).toEqual({})
+    expect(loadDynamicPlotScale(storage)).toBe(false)
+    storeChannelScales(storage, profile, scales)
+    storeDynamicPlotScale(storage, true)
+    expect(loadChannelScales(storage, profile)).toEqual(scales)
+    expect(loadChannelScales(storage, { ...profile, origin: 'http://other.test' })).toEqual({})
+    expect(loadDynamicPlotScale(storage)).toBe(true)
+    removeRecorderProfile(storage, profile.id)
+    expect(loadChannelScales(storage, profile)).toEqual({})
+  })
   it('restores a selected recorder and language without storing any readings', () => {
     const storage = new MemoryStorage()
     storeRecorderProfile(storage, { id: 'line-one', name: '  First line  ', origin: 'recorder.test:8080' })
@@ -56,7 +74,8 @@ describe('recorder preferences', () => {
     const storage = new MemoryStorage()
     const base = { id: 'demo', name: '', origin: 'https://example.test/demo/' }
     storeDemoProfile(storage, { ...base, collapsedChannels: ['2', '3'] })
-    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test', collapsedChannels: ['4'] })
+    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test',
+      collapsedChannels: ['4'] })
     storeRecorderProfile(storage, { id: 'two', name: '', origin: 'http://two.test' })
     expect(loadDemoProfile(storage, base).collapsedChannels).toEqual(['2', '3'])
     const { profiles } = loadRecorderPreferences(storage)
@@ -66,7 +85,7 @@ describe('recorder preferences', () => {
   it('reads legacy periods in minutes and retains explicit units after saving', () => {
     const storage = new MemoryStorage()
     storage.setItem('lpz-recorder-tools:profile:legacy', JSON.stringify({
-      name: 'Legacy', origin: 'http://recorder.test', periodMinutes: 15,
+      name: 'Legacy', origin: 'http://recorder.test', periodMinutes: 15, archiveOffsetMinutes: 120,
     }))
     const profile = loadRecorderPreferences(storage).profiles[0]
     expect(profile.periodSeconds).toBe(900)

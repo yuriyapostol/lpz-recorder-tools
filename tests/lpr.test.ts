@@ -41,6 +41,8 @@ describe('parseLprArchive', () => {
     view.setBigInt64(firstOffset + 144, 1_600_000_000_300_001n, true)
     view.setBigInt64(lastOffset + 136, 1_600_000_000_300_001n, true)
     view.setUint32(firstOffset + 152, 27, true)
+    view.setInt32(firstOffset + 120, -2500, true)
+    view.setInt32(firstOffset + 124, 15_250, true)
     view.setInt32(firstOffset + 156, -125, true)
     view.setUint32(firstOffset + 160, 0x4000000f, true)
     view.setUint32(firstOffset + blockSize - 4, 50, true)
@@ -61,9 +63,11 @@ describe('parseLprArchive', () => {
       startTimeMicroseconds: 1_600_000_000_000_001n,
       endTimeMicroseconds: 1_600_000_000_300_001n,
       wordAt152: 27,
+      scale: { minimum: -2.5, maximum: 15.25 },
       rawWordCount: 985,
     })
     expect(last).toMatchObject({ channelId: 7, channelName: 'Вхід Б', unit: 'кПа' })
+    expect(last.scale).toBeUndefined()
     expect(last.startTimeMicroseconds).toBe(first.endTimeMicroseconds)
     expect(first.readRawWord(0) | 0).toBe(-125)
     expect(first.readRawWord(1)).toBe(0x4000000f)

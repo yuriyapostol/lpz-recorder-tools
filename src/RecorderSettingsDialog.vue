@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import Dialog from './Dialog.vue'
 import Input from './Input.vue'
 import DurationInput from './DurationInput.vue'
+import PlotScaleToggle from './PlotScaleToggle.vue'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { RecorderError } from './api/recorder-error'
 import { defaultPeriodSeconds, duration, toSeconds } from './core/channels/duration'
@@ -15,8 +16,9 @@ const props = defineProps<{
   profile?: RecorderProfile
   isDemo: boolean
   storageIssue: boolean
+  dynamicScale: boolean
 }>()
-const emit = defineEmits<{ save: [settings: Omit<RecorderProfile, 'id'>]; remove: [] }>()
+const emit = defineEmits<{ save: [settings: Omit<RecorderProfile, 'id'>, dynamicScale: boolean]; remove: [] }>()
 const { t } = useI18n()
 const dialog = ref<InstanceType<typeof Dialog>>()
 const name = ref('')
@@ -24,6 +26,7 @@ const address = ref('')
 const period = ref(duration(defaultPeriodSeconds))
 const interval = ref(duration(liveIntervalSeconds))
 const addressInvalid = ref(false)
+const dynamicScale = ref(props.dynamicScale)
 
 function showModal() {
   name.value = props.profile?.name ?? ''
@@ -31,6 +34,7 @@ function showModal() {
   interval.value = duration(props.profile?.refreshIntervalSeconds ?? liveIntervalSeconds, props.profile?.intervalUnit)
   period.value = duration(props.profile?.periodSeconds ?? defaultPeriodSeconds, props.profile?.periodUnit)
   addressInvalid.value = false
+  dynamicScale.value = props.dynamicScale
   dialog.value?.showModal()
 }
 
@@ -51,7 +55,7 @@ function save() {
   emit('save', {
     origin, name: name.value.trim(), refreshIntervalSeconds, periodSeconds,
     intervalUnit: interval.value.unit, periodUnit: period.value.unit,
-  })
+  }, dynamicScale.value)
 }
 
 defineExpose({ showModal, close: () => dialog.value?.close() })
@@ -65,6 +69,7 @@ defineExpose({ showModal, close: () => dialog.value?.close() })
     <Input id="profile-name" v-model="name" :label="t('recorderName')" :hint="t('optional')" maxlength="100" />
     <DurationInput id="profile-interval" v-model="interval" :label="t('refreshInterval')" />
     <DurationInput id="profile-period" v-model="period" :label="t('plot.period')" />
+    <PlotScaleToggle v-model="dynamicScale" />
     <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
     <template #actions>
       <button v-if="profile && !isDemo" type="button" @click="emit('remove')">{{ t('remove') }}</button>

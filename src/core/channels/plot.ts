@@ -4,11 +4,50 @@ export interface PlotPoint {
   value: number | null
   unit?: string
   breakBefore?: boolean
+  source?: 'archive'
 }
 
 export interface PlotPoints {
   readonly length: number
   at(index: number): PlotPoint | undefined
+}
+
+export interface PlotScale {
+  minimum: number
+  maximum: number
+}
+
+export interface KnownPlotScale extends PlotScale {
+  observedAt: number
+}
+
+export function mergePlotScales(
+  current: Record<string, KnownPlotScale>, incoming: Iterable<[string, KnownPlotScale]>,
+) {
+  const changes = new Map<string, KnownPlotScale>()
+  for (const [key, scale] of incoming) {
+    const previous = changes.get(key) ?? (Object.hasOwn(current, key) ? current[key] : undefined)
+    if (!previous || scale.observedAt > previous.observedAt) changes.set(key, scale)
+  }
+  return changes.size ? { ...current, ...Object.fromEntries(changes) } : current
+}
+
+export function plotScale(
+  extrema: ReturnType<typeof plotExtrema>, configured?: PlotScale,
+): PlotScale | undefined {
+  let minimum = configured?.minimum ?? Infinity
+  let maximum = configured?.maximum ?? -Infinity
+  for (const group of extrema) {
+    minimum = Math.min(minimum, group.minimum.value!)
+    maximum = Math.max(maximum, group.maximum.value!)
+  }
+  if (minimum === Infinity) return
+  if (minimum === maximum) {
+    const margin = Math.max(0.001, Math.abs(minimum) * 0.05)
+    minimum -= margin
+    maximum += margin
+  }
+  return { minimum, maximum }
 }
 
 export function parseLiveValue(value: string): number | null {

@@ -5,7 +5,6 @@ import ChannelPanel from './ChannelPanel.vue'
 import ArchiveTableDialog from './ArchiveTableDialog.vue'
 import ExportDialog from './ExportDialog.vue'
 import SeriesPlot from './SeriesPlot.vue'
-import { formatArchiveSeconds } from './core/archives/archive-time'
 import { indexLprChannel } from './core/archives/lpr-channel'
 import { archiveChannelCsv, archiveChannelJson } from './exporters/archive'
 import type { LprBlock } from './parsers/lpr'
@@ -15,6 +14,7 @@ const props = defineProps<{
   recorder?: { id?: string; collapsedChannels?: string[] }
   bounds?: { start: number; end: number }
   source: { name: string; blob: Blob }
+  dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
 const { t } = useI18n()
@@ -40,9 +40,16 @@ const points = computed(() => {
   }
 })
 
-function formatPlotTime(time: number) {
-  return formatArchiveSeconds(BigInt(Math.round(time * 1000)))
-}
+const scale = computed(() => {
+  if (props.dynamicScale) return
+  let minimum = Infinity, maximum = -Infinity
+  for (const block of props.chain) {
+    if (!block.scale) continue
+    minimum = Math.min(minimum, block.scale.minimum)
+    maximum = Math.max(maximum, block.scale.maximum)
+  }
+  if (minimum < maximum) return { minimum, maximum }
+})
 
 function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
   if (format === 'lpr') return { blob: props.source.blob, name: props.source.name }
@@ -64,7 +71,7 @@ function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
     <template #default="{ label }">
       <p v-if="channel?.unsupported" role="status">{{ t('archive.unsupported') }}</p>
       <p v-if="!channel" role="alert">{{ t('archive.invalidSegment') }}</p>
-      <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :label="label" :format-time="formatPlotTime" />
+      <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :scale="scale" :label="label" recorder-clock />
     </template>
   </ChannelPanel>
 </template>

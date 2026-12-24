@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import { archiveClockTime, archivedReadings, createBackfillQueue, observeArchiveClock } from '../src/core/channels/archive-backfill'
+import { createLiveHistory } from '../src/core/channels/live-history'
+import { readLprHeader, type LprBlock } from '../src/parsers/lpr'
+import { liveChannelFile } from '../src/exporters/live'
+
+const channel = { number: '3', name: 'Flow', unit: 'L', value: '9' }
+const other = { number: '4', name: 'Other', unit: 'L', value: '0' }
+
+function block(start: number, end: number, channelId = 256, name = 'Flow'): LprBlock {
+  return {
+    offset: 0, previousOffset: 0, nextOffset: 0, channelId, channelName: name, unit: 'L',
+    stepMicroseconds: 1_000_000, startTimeMicroseconds: BigInt(start) * 1000n,
+    endTimeMicroseconds: BigInt(end) * 1000n, wordAt152: 27, rawWordCount: 985,
+    readRawWord: () => 4000,
+  }
+}
+
+describe('archive backfill intervals', () => {
+  it('prioritizes recent work, excludes known ranges and retries canceled or failed jobs', () => {
+    const queue = createBackfillQueue()
+    queue.add(0, 600_000)
+    const recent = queue.next(0, 0)!
+    expect(recent).toMatchObject({ start: 300_000, end: 600_000 })
+    queue.begin(recent)
+    queue.add(50_000, 599_000)
+    queue.finish(recent, 'canceled', 0)
+    expect(queue.next(0, 0)).toBe(recent)
+    queue.finish(recent, 'error', 100)
+    const older = queue.next(0, 100)!
+    expect(older).toMatchObject({ start: 0, end: 300_000 })
+    queue.finish(older, 'empty', 100)
+    expect(queue.nextDue(0)).toBe(20_100)
+    queue.finish(recent, 'error', 20_100)
+    expect(queue.nextDue(0)).toBe(80_100)
+    queue.finish(recent, 'error', 80_100)
+    expect(queue.summary(0)).toEqual({ loading: false, pending: false, received: false, unavailable: 2 })
+    queue.add(200_000, 600_000)
+    expect(queue.next(0, 100_000)).toBeUndefined()
+  })
+
+  it('converts the recorder clock and matches channel metadata without relying on IDs', () => {
+    expect(archiveClockTime(0, 7234)).toBe('1970-01-01T02:00:34')
+    const segment = { ...block(7_234_000, 7_237_000), scale: { minimum: 0, maximum: 20 } }
+    const archive = { dataOffset: 0, chains: [[segment]], blocks: [segment] }
+    const readings = archivedReadings(archive, [channel, other], { start: 1000, end: 2500 }, 7234)
+    expect(readings.suggestedChannels).toEqual(['3'])
+    expect([...readings.scales.values()]).toEqual([{ minimum: 0, maximum: 20, observedAt: 2500 }])
+    expect([...readings.points.values()][0]).toMatchObject([
+      { time: 1000, coverageEnd: 2000, value: 4 },
+      { time: 2000, coverageEnd: 2500, value: 4 },
+    ])
+    const duplicate = block(7_234_000, 7_237_000, 257)
+    const ambiguous = { dataOffset: 0, chains: [[segment], [duplicate]], blocks: [segment, duplicate] }
+    const unmatched = archivedReadings(ambiguous, [channel], { start: 0, end: 3000 }, 7234)
+    expect(unmatched.suggestedChannels).toBeUndefined()
+    expect(unmatched.scales.size).toBe(0)
+  })
+
+  it('reads recorder metadata and rejects a stale or slow clock observation', () => {
+    const bytes = new Uint8Array(12288)
+    const view = new DataView(bytes.buffer)
+    view.setUint32(0, 0x4c505a50)
+    view.setUint32(8, 7234, true)
+    view.setUint32(12, bytes.length, true)
+    const text = new TextEncoder()
+    bytes.set(text.encode('R10(L/M)'), 32)
+    bytes.set(text.encode('ABC123'), 64)
+    bytes.set(text.encode('01/02/2020'), 96)
+    bytes.set(text.encode('v2.4.7'), 128)
+    bytes.set(text.encode('Test recorder'), 160)
+    expect(readLprHeader(bytes)).toEqual({
+      dataOffset: 12288, copiedAtSeconds: 7234, deviceType: 'R10(L/M)', serialNumber: 'ABC123',
+      manufacturedOn: '01/02/2020', firmwareVersion: 'v2.4.7', deviceName: 'Test recorder',
+    })
+    const segment = block(7_200_000, 7_203_000)
+    const archive = { dataOffset: 12288, chains: [[segment]], blocks: [segment] }
+    expect(observeArchiveClock(bytes, archive, 430, 510)).toBe(7234)
+    expect(observeArchiveClock(bytes, archive, 430, 3600)).toBeUndefined()
+    expect(observeArchiveClock(bytes, archive, 86400000, 86400100)).toBeUndefined()
+    bytes.set(text.encode('v2.4.6'), 128)
+    expect(observeArchiveClock(bytes, archive, 430, 510)).toBeUndefined()
+  })
+
+  it('inserts archive samples before the first live point and inside gaps without joining missing periods', async () => {
+    const history = createLiveHistory()
+    history.append(2250, [channel, other], true)
+    history.append(8250, [channel, other], true)
+    expect(history.interruptions(0)).toEqual([{ start: 0, end: 2250 }, { start: 2251, end: 8250 }])
+    for (const [start, end] of [[0, 2000], [3000, 5000], [7000, 8000]]) {
+      const segment = block(start, end)
+      const archive = { dataOffset: 0, chains: [[segment]], blocks: [segment] }
+      history.addArchive(archivedReadings(archive, [channel, other], { start, end }, 0).points, 0)
+    }
+    const view = history.view()
+    expect(view.points(view.options[0]).map(point => [point.time, point.value, point.breakBefore])).toEqual([
+      [0, 4, true], [1000, 4, false], [2250, 9, false], [3000, 4, false],
+      [4000, 4, false], [7000, 4, true], [8250, 9, false],
+    ])
+    expect(view.points(view.options[1]).map(point => [point.time, point.breakBefore])).toEqual([[2250, true], [8250, true]])
+    const exported = liveChannelFile(channel, view.points(view.options[0]), 'json', ',')
+    const { samples } = JSON.parse(await exported.blob.text())
+    expect(samples[0]).toMatchObject({ received_at_utc: null, recorded_at_utc: '1970-01-01T00:00:00.000Z' })
+    expect(samples[2].received_at_utc).toBe('1970-01-01T00:00:02.250Z')
+    expect(samples[2]).not.toHaveProperty('recorded_at_utc')
+    const csv = await liveChannelFile(channel, view.points(view.options[0]), 'csv', ',').blob.text()
+    expect(csv).toContain('break_before,recorded_at_utc')
+    expect(csv).toContain(',"3","Flow","L",4,1,1970-01-01T00:00:00.000Z')
+  })
+})

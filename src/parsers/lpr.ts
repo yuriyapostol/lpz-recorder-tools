@@ -1,3 +1,5 @@
+import type { PlotScale } from '../core/channels/plot'
+
 const BLOCK_SIZE = 4096
 const DATA_OFFSET_FIELD = 12
 const PAYLOAD_OFFSET = 156
@@ -17,6 +19,7 @@ export interface LprBlock {
   readonly startTimeMicroseconds: bigint
   readonly endTimeMicroseconds: bigint
   readonly wordAt152: number
+  readonly scale?: PlotScale
   readonly rawWordCount: number
   /** Returns an unsigned payload word. Its presence does not establish a measurement. */
   readRawWord(index: number): number
@@ -35,14 +38,36 @@ export class LprFormatError extends Error {
   }
 }
 
-/** Reads the observed LPZP block layout. Payload reads borrow the input bytes. */
-export function parseLprArchive(bytes: Uint8Array): LprArchive {
+export function readLprHeader(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (view.byteLength < DATA_OFFSET_FIELD + WORD_SIZE || view.getUint32(0) !== LPZP_SIGNATURE) {
     throw new LprFormatError('Missing LPZP header')
   }
-
   const dataOffset = view.getUint32(DATA_OFFSET_FIELD, true)
+  const copiedAtSeconds = view.getUint32(8, true)
+  if (dataOffset !== 12288 || view.byteLength < dataOffset) return { dataOffset, copiedAtSeconds }
+
+  function field(from: number) {
+    const slot = bytes.subarray(from, from + 32)
+    const end = slot.indexOf(0)
+    if (end <= 0) return
+    try { return utf8.decode(slot.subarray(0, end)).trim() || undefined } catch { return undefined }
+  }
+
+  return {
+    dataOffset, copiedAtSeconds,
+    deviceType: field(32),
+    serialNumber: field(64),
+    manufacturedOn: field(96),
+    firmwareVersion: field(128),
+    deviceName: field(160),
+  }
+}
+
+/** Reads the observed LPZP block layout. Payload reads borrow the input bytes. */
+export function parseLprArchive(bytes: Uint8Array): LprArchive {
+  const { dataOffset } = readLprHeader(bytes)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (
     dataOffset < BLOCK_SIZE ||
     dataOffset > view.byteLength ||
@@ -106,6 +131,12 @@ function readBlock(bytes: Uint8Array, view: DataView, offset: number): LprBlock 
     throw new LprFormatError(`Invalid block size at byte ${offset}`)
   }
 
+  const wordAt152 = view.getUint32(offset + 152, true)
+  const stepMicroseconds = view.getUint32(offset + 132, true)
+  const minimum = view.getInt32(offset + 120, true) / 1000
+  const maximum = view.getInt32(offset + 124, true) / 1000
+  const scale = wordAt152 === 27 && stepMicroseconds === 1_000_000 && minimum < maximum ? { minimum, maximum } : undefined
+
   return {
     offset,
     previousOffset: view.getUint32(offset + 8, true),
@@ -113,10 +144,11 @@ function readBlock(bytes: Uint8Array, view: DataView, offset: number): LprBlock 
     channelId: view.getUint32(offset + 20, true),
     channelName: readText(bytes, offset + 24, offset + 85),
     unit: readText(bytes, offset + 85, offset + 132),
-    stepMicroseconds: view.getUint32(offset + 132, true),
+    stepMicroseconds,
     startTimeMicroseconds: view.getBigInt64(offset + 136, true),
     endTimeMicroseconds: view.getBigInt64(offset + 144, true),
-    wordAt152: view.getUint32(offset + 152, true),
+    wordAt152,
+    ...(scale && { scale }),
     rawWordCount: RAW_WORD_COUNT,
     readRawWord(index: number): number {
       if (!Number.isInteger(index) || index < 0 || index >= RAW_WORD_COUNT) {

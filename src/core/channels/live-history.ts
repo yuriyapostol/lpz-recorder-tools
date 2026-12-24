@@ -1,4 +1,5 @@
 import { secondsPerDay } from './duration'
+import { liveChannelKey, type ArchivedReading } from './archive-backfill'
 import type { LiveChannel } from './live-channel'
 import { parseLiveValue, type PlotPoint, type PlotPoints } from './plot'
 
@@ -26,13 +27,14 @@ export interface LiveHistoryView {
 export function createLiveHistory() {
   const samples: Sample[] = []
   const series = new Map<string, Series>()
+  const archive = new Map<string, ArchivedReading[][]>()
   let next = 0
 
   function append(time: number, channels: LiveChannel[], breakBefore: boolean) {
     const values = new Map<Series, number | null>()
     for (const channel of channels) {
       const value = parseLiveValue(channel.value)
-      const key = JSON.stringify([channel.number, channel.name, channel.unit])
+      const key = liveChannelKey(channel)
       let entry = series.get(key)
       if (!entry) {
         entry = { key, channel, count: 0 }
@@ -53,10 +55,8 @@ export function createLiveHistory() {
   }
 
   // Read the circular buffer in place so each chart only retains its drawn points.
-  function window(entry: Series, seconds?: number): PlotPoints {
+  function liveWindow(entry: Series, start: number): PlotPoints {
     const end = next
-    const latest = samples.at(end - 1)
-    const start = latest && seconds !== undefined ? latest.time - seconds * 1000 : -Infinity
     let length = 0
     while (length < samples.length && samples.at(end - length - 1)!.time >= start) length++
     return {
@@ -72,6 +72,79 @@ export function createLiveHistory() {
     }
   }
 
+  function addArchive(points: Map<string, ArchivedReading[]>, keepFrom: number) {
+    for (const [key, readings] of points) {
+      const segments = archive.get(key) ?? []
+      segments.push(readings)
+      segments.sort((a, b) => a[0].time - b[0].time)
+      archive.set(key, segments)
+    }
+    pruneArchive(keepFrom)
+  }
+
+  function pruneArchive(before: number) {
+    for (const [key, segments] of archive) {
+      const remaining = segments.filter(segment => segment.at(-1)!.coverageEnd > before)
+      if (remaining.length) archive.set(key, remaining)
+      else archive.delete(key)
+    }
+  }
+
+  function window(entry: Series, seconds?: number): PlotPoints {
+    const latest = samples.at(next - 1)
+    const start = latest && seconds !== undefined ? latest.time - seconds * 1000 : -Infinity
+    const live = liveWindow(entry, start)
+    const segments = archive.get(entry.key)
+    if (!latest || !segments?.length) return live
+    const archiveStart = Math.max(start, latest.time - secondsPerDay * 1000)
+    const pieces: { source: PlotPoints; from: number; start: number; end: number; archived: boolean }[] = []
+    let length = 0
+    let liveIndex = 0
+    function add(source: PlotPoints, from: number, to: number, archived = false) {
+      if (from >= to) return
+      const start = length
+      length += to - from
+      pieces.push({ source, from, start, end: length, archived })
+    }
+    const latestTime = latest.time
+    for (const segment of segments) {
+      if (segment.at(-1)!.time < archiveStart) continue
+      const from = lowerBound(segment.length, index => segment[index].time >= archiveStart)
+      const to = lowerBound(segment.length, index => segment[index].time >= latestTime)
+      if (from >= to) continue
+      const until = lowerBound(live.length, index => live.at(index)!.time >= segment[from].time)
+      add(live, liveIndex, until)
+      add(segment, from, to, true)
+      liveIndex = until
+    }
+    add(live, liveIndex, live.length)
+
+    function at(index: number): PlotPoint | undefined {
+      if (index < 0 || index >= length) return
+      const pieceIndex = lowerBound(pieces.length, i => pieces[i].end > index)
+      const piece = pieces[pieceIndex]
+      const previous = pieces[pieceIndex - 1]
+      const offset = index - piece.start
+      const position = piece.from + offset
+      const current = piece.source.at(position)!
+      const precedingPiece = offset > 0 ? piece : previous
+      const preceding = offset > 0 ? piece.source.at(position - 1)
+        : previous?.source.at(previous.from + previous.end - previous.start - 1)
+      if (piece.archived) {
+        const { coverageEnd: _end, ...point } = current as ArchivedReading
+        return { ...point, source: 'archive', breakBefore: !preceding || (precedingPiece?.archived
+          ? (preceding as ArchivedReading).coverageEnd < point.time
+          : point.time - preceding.time > 1000) }
+      }
+      if (offset === 0 && precedingPiece?.archived && preceding?.value != null &&
+          current.time - (preceding as ArchivedReading).coverageEnd < 1000) {
+        return { ...current, breakBefore: false }
+      }
+      return current
+    }
+    return { length, at }
+  }
+
   function points(entry: Series, seconds?: number) {
     const visible = window(entry, seconds)
     return Array.from({ length: visible.length }, (_, index) => visible.at(index)!)
@@ -81,5 +154,31 @@ export function createLiveHistory() {
     return { length: samples.length, options: Array.from(series.values()), window, points }
   }
 
-  return { append, view }
+  function interruptions(from: number) {
+    const oldest = next - samples.length
+    const gaps: { start: number; end: number }[] = []
+    const first = samples.at(oldest)
+    if (first && from < first.time) gaps.push({ start: from, end: first.time })
+    for (let index = oldest + 1; index < next; index++) {
+      const sample = samples.at(index)!
+      const previous = samples.at(index - 1)!
+      if (sample.breakBefore && sample.time > from) {
+        gaps.push({ start: Math.max(from, previous.time + 1), end: sample.time })
+      }
+    }
+    return gaps
+  }
+
+  return { append, view, addArchive, pruneArchive, interruptions, clearArchive: () => archive.clear() }
+}
+
+function lowerBound(length: number, matches: (index: number) => boolean) {
+  let low = 0
+  let high = length
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (matches(mid)) high = mid
+    else low = mid + 1
+  }
+  return low
 }
