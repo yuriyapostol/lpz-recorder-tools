@@ -60,7 +60,7 @@ defineExpose({ close })
 </script>
 
 <template>
-  <div class="recorder-picker">
+  <div class="recorder-input">
     <input :id="id" ref="input" :value="value" role="combobox" :aria-label="t('recorder')"
       :aria-controls="id + '-options'" :aria-expanded="expanded"
       :aria-activedescendant="active >= 0 ? id + '-option-' + active : undefined"

@@ -42,14 +42,40 @@ describe('recorder preferences', () => {
     const storage = new MemoryStorage()
     const demo = { id: 'demo', name: '', origin: 'https://example.test/tools/demo/' }
     storeDemoProfile(storage, {
-      ...demo, origin: 'https://other.test', name: 'Demo', periodMinutes: 2, refreshIntervalSeconds: 5,
+      ...demo, origin: 'https://other.test', name: 'Demo', periodSeconds: 90, refreshIntervalSeconds: 5,
     })
-    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test', periodMinutes: 60 })
-    storeRecorderProfile(storage, { id: 'two', name: '', origin: 'http://two.test', periodMinutes: 300 })
+    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test', periodSeconds: 3600 })
+    storeRecorderProfile(storage, { id: 'two', name: '', origin: 'http://two.test', periodSeconds: 18000 })
     storeRecorderSelection(storage, demo.id)
     const saved = loadRecorderPreferences(storage, loadDemoProfile(storage, demo))
-    expect(saved.selected).toEqual({ ...demo, name: 'Demo', periodMinutes: 2, refreshIntervalSeconds: 5 })
-    expect(saved.profiles.map(p => p.periodMinutes)).toEqual([60, 300])
+    expect(saved.selected).toEqual({ ...demo, name: 'Demo', periodSeconds: 90, refreshIntervalSeconds: 5 })
+    expect(saved.profiles.map(p => p.periodSeconds)).toEqual([3600, 18000])
+  })
+
+  it('restores collapsed channels independently for real and demo profiles', () => {
+    const storage = new MemoryStorage()
+    const base = { id: 'demo', name: '', origin: 'https://example.test/demo/' }
+    storeDemoProfile(storage, { ...base, collapsedChannels: ['2', '3'] })
+    storeRecorderProfile(storage, { id: 'one', name: '', origin: 'http://one.test', collapsedChannels: ['4'] })
+    storeRecorderProfile(storage, { id: 'two', name: '', origin: 'http://two.test' })
+    expect(loadDemoProfile(storage, base).collapsedChannels).toEqual(['2', '3'])
+    const { profiles } = loadRecorderPreferences(storage)
+    expect(profiles.map(profile => profile.collapsedChannels)).toEqual([['4'], undefined])
+  })
+
+  it('reads legacy periods in minutes and retains explicit units after saving', () => {
+    const storage = new MemoryStorage()
+    storage.setItem('lpz-recorder-tools:profile:legacy', JSON.stringify({
+      name: 'Legacy', origin: 'http://recorder.test', periodMinutes: 15,
+    }))
+    const profile = loadRecorderPreferences(storage).profiles[0]
+    expect(profile.periodSeconds).toBe(900)
+    storeRecorderProfile(storage, {
+      ...profile, periodSeconds: 120, periodUnit: 1, refreshIntervalSeconds: 3600, intervalUnit: 60,
+    })
+    expect(loadRecorderPreferences(storage).profiles[0]).toMatchObject({
+      periodSeconds: 120, periodUnit: 1, refreshIntervalSeconds: 3600, intervalUnit: 60,
+    })
   })
 
   it('ignores unsupported periods without losing the recorder', () => {
@@ -57,7 +83,7 @@ describe('recorder preferences', () => {
     storage.setItem('lpz-recorder-tools:profile:legacy', JSON.stringify({
       name: 'Legacy', origin: 'http://recorder.test', periodMinutes: 7,
     }))
-    expect(loadRecorderPreferences(storage).profiles[0].periodMinutes).toBeUndefined()
+    expect(loadRecorderPreferences(storage).profiles[0].periodSeconds).toBeUndefined()
   })
 
   it('persists independent refresh intervals when editing a recorder', () => {

@@ -15,22 +15,35 @@ function archiveDate(input: string) {
   return { text, milliseconds }
 }
 
-export function archiveRequest(origin: URL, from: string, to: string) {
+export function archivePeriod(from: string, to: string) {
   const start = archiveDate(from)
   const end = archiveDate(to)
   if (end.milliseconds <= start.milliseconds) throw new RecorderError('invalidPeriod')
   return {
-    url: new URL(`/archive+choose_${start.text}_${end.text}`, origin),
+    start, end,
     name: `archive-${start.text.replaceAll(':', '-')}.lpr`,
   }
 }
 
+export function archiveRequest(origin: URL, from: string, to: string) {
+  const { start, end, name } = archivePeriod(from, to)
+  return { url: new URL(`/archive+choose_${start.text}_${end.text}`, origin), name }
+}
+
+export function recorderArchive(origin: URL, from: string, to: string, fetcher?: typeof fetch) {
+  const { url, name } = archiveRequest(origin, from, to)
+  return {
+    name,
+    read: (signal?: AbortSignal) => createFetchResponse(fetcher)(url, readArchiveBody, signal),
+    write: (destination: () => Promise<WritableStream<Uint8Array>>, signal?: AbortSignal) =>
+      createWriteArchive(fetcher)(url, destination, signal),
+  }
+}
+
 export function createReadArchive(fetcher?: typeof fetch) {
-  const fetchResponse = createFetchResponse(fetcher)
   return async (origin: URL, from: string, to: string, signal?: AbortSignal) => {
-    const { url, name } = archiveRequest(origin, from, to)
-    const blob = await fetchResponse(url, readArchiveBody, signal)
-    return { blob, name }
+    const request = recorderArchive(origin, from, to, fetcher)
+    return { blob: await request.read(signal), name: request.name }
   }
 }
 

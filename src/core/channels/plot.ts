@@ -24,12 +24,17 @@ export function reduceLivePoints(points: PlotPoints, buckets = 1000) {
   const size = Math.ceil(points.length / buckets)
   for (let start = 0; start < points.length;) {
     const first = points.at(start)!
+    if (first.value === null) {
+      if (result.at(-1)?.value !== null) result.push(first)
+      start++
+      continue
+    }
     let min = first, max = first, last = first
     const limit = Math.min(start + size, points.length)
     start++
     while (start < limit) {
       const point = points.at(start)!
-      if (point.breakBefore || point.value === null || first.value === null) break
+      if (point.breakBefore || point.value === null) break
       if (point.value < min.value!) min = point
       if (point.value > max.value!) max = point
       last = point
@@ -42,4 +47,43 @@ export function reduceLivePoints(points: PlotPoints, buckets = 1000) {
     if (last !== first) result.push(last)
   }
   return result
+}
+
+export interface TimeRange {
+  start: number
+  end: number
+}
+
+export function orderedRange(a: number, b: number): TimeRange {
+  return { start: Math.min(a, b), end: Math.max(a, b) }
+}
+
+// Compare only measurements with the same unit, retaining the first occurrence of ties.
+export function plotExtrema(points: PlotPoints, range?: TimeRange) {
+  const groups = new Map<string, { minimum: PlotPoint; maximum: PlotPoint }>()
+  let first = 0
+  if (range) {
+    let high = points.length
+    while (first < high) {
+      const mid = Math.floor((first + high) / 2)
+      const point = points.at(mid)!
+      if (point.end === undefined ? point.time < range.start : point.end <= range.start) first = mid + 1
+      else high = mid
+    }
+  }
+  for (let i = first; i < points.length; i++) {
+    let point = points.at(i)
+    if (!point) continue
+    if (range && point.time > range.end) break
+    if (range && point.time < range.start) point = { ...point, time: range.start }
+    if (point.value === null) continue
+    const unit = point.unit ?? ''
+    const group = groups.get(unit)
+    if (!group) groups.set(unit, { minimum: point, maximum: point })
+    else {
+      if (point.value < group.minimum.value!) group.minimum = point
+      if (point.value > group.maximum.value!) group.maximum = point
+    }
+  }
+  return Array.from(groups.values())
 }

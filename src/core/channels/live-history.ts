@@ -1,8 +1,8 @@
+import { secondsPerDay } from './duration'
 import type { LiveChannel } from './live-channel'
-import { parseLiveValue, type PlotPoint } from './plot'
+import { parseLiveValue, type PlotPoint, type PlotPoints } from './plot'
 
-export const periodsInMinutes = [1440, 300, 60, 15, 5, 2, 1] as const
-export const historyLimit = periodsInMinutes[0] * 60 + 1
+export const historyLimit = secondsPerDay + 1
 
 interface Series {
   key: string
@@ -13,13 +13,14 @@ interface Series {
 interface Sample {
   time: number
   breakBefore: boolean
-  values: Map<Series, number>
+  values: Map<Series, number | null>
 }
 
 export interface LiveHistoryView {
   length: number
   options: Series[]
-  points(entry: Series, minutes?: number): PlotPoint[]
+  window(entry: Series, seconds?: number): PlotPoints
+  points(entry: Series, seconds?: number): PlotPoint[]
 }
 
 export function createLiveHistory() {
@@ -28,10 +29,9 @@ export function createLiveHistory() {
   let next = 0
 
   function append(time: number, channels: LiveChannel[], breakBefore: boolean) {
-    const values = new Map<Series, number>()
+    const values = new Map<Series, number | null>()
     for (const channel of channels) {
       const value = parseLiveValue(channel.value)
-      if (value === null) continue
       const key = JSON.stringify([channel.number, channel.name, channel.unit])
       let entry = series.get(key)
       if (!entry) {
@@ -52,24 +52,33 @@ export function createLiveHistory() {
     next = (next + 1) % historyLimit
   }
 
-  function points(entry: Series, minutes?: number) {
-    const result: PlotPoint[] = []
-    const latest = samples.at(next - 1)
-    if (!latest) return result
-    const start = minutes === undefined ? -Infinity : latest.time - minutes * 60_000
-    for (let i = 1; i <= samples.length; i++) {
-      const sample = samples[(next - i + historyLimit) % historyLimit]
-      if (sample.time < start) break
-      result.push({
-        time: sample.time, breakBefore: sample.breakBefore,
-        value: sample.values.get(entry) ?? null, unit: entry.channel.unit,
-      })
+  // Read the circular buffer in place so each chart only retains its drawn points.
+  function window(entry: Series, seconds?: number): PlotPoints {
+    const end = next
+    const latest = samples.at(end - 1)
+    const start = latest && seconds !== undefined ? latest.time - seconds * 1000 : -Infinity
+    let length = 0
+    while (length < samples.length && samples.at(end - length - 1)!.time >= start) length++
+    return {
+      length,
+      at(index) {
+        if (index < 0 || index >= length) return
+        const sample = samples.at(end - length + index)!
+        return {
+          time: sample.time, breakBefore: sample.breakBefore,
+          value: sample.values.get(entry) ?? null, unit: entry.channel.unit,
+        }
+      },
     }
-    return result.reverse()
+  }
+
+  function points(entry: Series, seconds?: number) {
+    const visible = window(entry, seconds)
+    return Array.from({ length: visible.length }, (_, index) => visible.at(index)!)
   }
 
   function view(): LiveHistoryView {
-    return { length: samples.length, options: Array.from(series.values()), points }
+    return { length: samples.length, options: Array.from(series.values()), window, points }
   }
 
   return { append, view }

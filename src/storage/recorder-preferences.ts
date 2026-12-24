@@ -1,24 +1,16 @@
 import { parseRecorderOrigin } from '../api/recorder-origin'
-import { periodsInMinutes } from '../core/channels/live-history'
+import { validSeconds, validUnit, type TimeUnit } from '../core/channels/duration'
 import { liveIntervalSeconds } from '../core/channels/live-polling'
-
-export function isValidRefreshInterval(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 86400
-}
-
-export const defaultPeriodMinutes = 15
-export type DisplayPeriod = typeof periodsInMinutes[number]
-
-function isDisplayPeriod(value: unknown): value is DisplayPeriod {
-  return periodsInMinutes.some(period => period === value)
-}
 
 export interface RecorderProfile {
   id: string
   name: string
   origin: string
   refreshIntervalSeconds?: number
-  periodMinutes?: DisplayPeriod
+  periodSeconds?: number
+  intervalUnit?: TimeUnit
+  periodUnit?: TimeUnit
+  collapsedChannels?: string[]
 }
 
 export type InterfaceLanguage = 'uk' | 'en'
@@ -29,16 +21,23 @@ const selectionKey = 'lpz-recorder-tools:selection'
 
 function decodeProfile(id: string, json: string, demoOrigin?: string): RecorderProfile | undefined {
   try {
-    const data = JSON.parse(json) as Partial<RecorderProfile> | null
+    const data = JSON.parse(json) as (Partial<RecorderProfile> & { periodMinutes?: number }) | null
     if (!data || typeof data.name !== 'string') return
     const origin = demoOrigin ?? (typeof data.origin === 'string' ? parseRecorderOrigin(data.origin).origin : undefined)
     if (!origin) return
 
+    const legacyMinutes = data.periodMinutes
+    const period = data.periodSeconds ?? (typeof legacyMinutes === 'number' &&
+      [1, 2, 5, 15, 60, 300, 1440].includes(legacyMinutes) ? legacyMinutes * 60 : undefined)
+    const periodSeconds = validSeconds(period) ? period : undefined
+    const refreshIntervalSeconds = validSeconds(data.refreshIntervalSeconds)
+      ? data.refreshIntervalSeconds : liveIntervalSeconds
     return {
-      id, name: data.name, origin,
-      periodMinutes: isDisplayPeriod(data.periodMinutes) ? data.periodMinutes : undefined,
-      refreshIntervalSeconds: isValidRefreshInterval(data.refreshIntervalSeconds)
-        ? data.refreshIntervalSeconds : liveIntervalSeconds,
+      id, name: data.name, origin, periodSeconds, refreshIntervalSeconds,
+      collapsedChannels: Array.isArray(data.collapsedChannels)
+        ? data.collapsedChannels.filter(key => typeof key === 'string') : undefined,
+      intervalUnit: validUnit(refreshIntervalSeconds, data.intervalUnit),
+      periodUnit: validUnit(periodSeconds, data.periodUnit),
     }
   } catch {
     return undefined
@@ -75,10 +74,15 @@ export function loadRecorderPreferences(storage: Storage, demo?: RecorderProfile
 
 function profileSettings(profile: RecorderProfile) {
   const refreshIntervalSeconds = profile.refreshIntervalSeconds ?? liveIntervalSeconds
-  if (!isValidRefreshInterval(refreshIntervalSeconds)) throw new RangeError('invalidRefreshInterval')
-  const periodMinutes = profile.periodMinutes
-  if (periodMinutes !== undefined && !isDisplayPeriod(periodMinutes)) throw new RangeError('invalidPeriod')
-  return { name: profile.name.trim(), refreshIntervalSeconds, periodMinutes }
+  if (!validSeconds(refreshIntervalSeconds)) throw new RangeError('invalidRefreshInterval')
+  const periodSeconds = profile.periodSeconds
+  if (periodSeconds !== undefined && !validSeconds(periodSeconds)) throw new RangeError('invalidPeriod')
+  return {
+    name: profile.name.trim(), refreshIntervalSeconds, periodSeconds,
+    collapsedChannels: profile.collapsedChannels,
+    intervalUnit: validUnit(refreshIntervalSeconds, profile.intervalUnit),
+    periodUnit: validUnit(periodSeconds, profile.periodUnit),
+  }
 }
 
 export function storeDemoProfile(storage: Storage, profile: RecorderProfile) {
@@ -87,8 +91,8 @@ export function storeDemoProfile(storage: Storage, profile: RecorderProfile) {
 
 export function storeRecorderProfile(storage: Storage, profile: RecorderProfile) {
   const origin = parseRecorderOrigin(profile.origin).origin
-  const { name, refreshIntervalSeconds, periodMinutes } = profileSettings(profile)
-  storage.setItem(profilePrefix + profile.id, JSON.stringify({ name, origin, refreshIntervalSeconds, periodMinutes }))
+  const { name, ...settings } = profileSettings(profile)
+  storage.setItem(profilePrefix + profile.id, JSON.stringify({ name, origin, ...settings }))
 }
 
 export function removeRecorderProfile(storage: Storage, id: string) {

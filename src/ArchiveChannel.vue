@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+import ChannelPanel from './ChannelPanel.vue'
+import ArchiveTableDialog from './ArchiveTableDialog.vue'
+import ExportDialog from './ExportDialog.vue'
+import SeriesPlot from './SeriesPlot.vue'
+import { formatArchiveSeconds } from './core/archives/archive-time'
+import { indexLprChannel } from './core/archives/lpr-channel'
+import { archiveChannelCsv, archiveChannelJson } from './exporters/archive'
+import type { LprBlock } from './parsers/lpr'
+
+const props = defineProps<{
+  chain: readonly LprBlock[]
+  recorder?: { id?: string; collapsedChannels?: string[] }
+  bounds?: { start: number; end: number }
+  source: { name: string; blob: Blob }
+}>()
+const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
+const { t } = useI18n()
+const channel = computed(() => {
+  try { return indexLprChannel(props.chain) } catch { return undefined }
+})
+const exportFormats = computed(() => channel.value?.length && !channel.value.unsupported
+  ? ['csv', 'json', 'lpr'] as const
+  : ['lpr'] as const)
+const points = computed(() => {
+  const indexed = channel.value
+  return {
+    length: indexed?.length ?? 0,
+    at(index: number) {
+      const interval = indexed?.at(index)
+      if (interval) return {
+        time: Number(interval.startTimeMicroseconds) / 1000,
+        end: Number(interval.endTimeMicroseconds) / 1000,
+        value: interval.value,
+        unit: interval.unit,
+      }
+    },
+  }
+})
+
+function formatPlotTime(time: number) {
+  return formatArchiveSeconds(BigInt(Math.round(time * 1000)))
+}
+
+function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
+  if (format === 'lpr') return { blob: props.source.blob, name: props.source.name }
+  const channel = props.chain[0]
+  if (!channel) return
+  const name = props.source.name.replace(/\.lpr$/i, '')
+  const blob = format === 'csv' ? archiveChannelCsv(props.chain, separator) : archiveChannelJson(props.chain)
+  return { blob, name: `${name}-${channel.channelId}.${format}` }
+}
+</script>
+
+<template>
+  <ChannelPanel :number="String(chain[0].channelId)" :name="chain.at(-1)?.channelName ?? ''" :recorder="recorder"
+    @collapse="(id, channels) => emit('collapse', id, channels)">
+    <template #actions="{ label }">
+      <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" />
+      <ExportDialog :formats="exportFormats" :channel-label="label" :create-file="exportArchive" />
+    </template>
+    <template #default="{ label }">
+      <p v-if="channel?.unsupported" role="status">{{ t('archive.unsupported') }}</p>
+      <p v-if="!channel" role="alert">{{ t('archive.invalidSegment') }}</p>
+      <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :label="label" :format-time="formatPlotTime" />
+    </template>
+  </ChannelPanel>
+</template>

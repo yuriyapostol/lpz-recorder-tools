@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { computed, ref, useId } from 'vue'
+import DisclosureIcon from './DisclosureIcon.vue'
+import { useI18n } from 'vue-i18n'
+
+const props = defineProps<{
+  number: string
+  name: string
+  recorder?: { id?: string; collapsedChannels?: string[] }
+}>()
+const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
+const { t } = useI18n()
+const id = useId()
+const localCollapsed = ref(false)
+const key = computed(() => props.number || props.name)
+const label = computed(() => [props.number, props.name].filter(Boolean).join(' · ') || t('name'))
+const collapsed = computed(() => props.recorder?.id
+  ? props.recorder.collapsedChannels?.includes(key.value) ?? false : localCollapsed.value)
+
+function toggle() {
+  if (!props.recorder?.id) {
+    localCollapsed.value = !localCollapsed.value
+    return
+  }
+  const channels = new Set(props.recorder.collapsedChannels)
+  if (collapsed.value) channels.delete(key.value)
+  else channels.add(key.value)
+  emit('collapse', props.recorder.id, [...channels])
+}
+</script>
+
+<template>
+  <article class="channel-panel">
+    <h3>
+      <button type="button" class="channel-toggle" :aria-expanded="!collapsed" :aria-controls="id" @click="toggle">
+        <DisclosureIcon />
+        <span>{{ name || t('name') }}<small v-if="number">{{ t('plot.channelNumber', { number }) }}</small></span>
+      </button>
+    </h3>
+    <div class="channel-actions">
+      <slot name="actions" :label="label" />
+    </div>
+    <div :id="id" class="channel-content" :hidden="collapsed">
+      <slot v-if="!collapsed" :label="label" />
+    </div>
+  </article>
+</template>

@@ -5,3 +5,9 @@ export function formatArchiveTime(microseconds: bigint): string {
   const digits = remainder === 0n ? '' : String(remainder).padStart(3, '0')
   return date.toISOString().slice(0, -1).replace('T', ' ') + digits
 }
+
+// Display only. Exports keep the full precision of the source.
+export function formatArchiveSeconds(microseconds: bigint): string {
+  const rounded = Math.round(Number(microseconds) / 1_000_000)
+  return formatArchiveTime(BigInt(rounded) * 1_000_000n).replace(/\.000$/, '')
+}

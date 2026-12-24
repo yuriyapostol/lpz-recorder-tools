@@ -4,22 +4,21 @@ import { useI18n } from 'vue-i18n'
 import ArchiveView from './ArchiveView.vue'
 import ChannelReadings from './ChannelReadings.vue'
 import LiveChart from './LiveChart.vue'
-import RecorderPicker from './RecorderPicker.vue'
+import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
+import RecorderInput from './RecorderInput.vue'
 import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { createFetchJson } from './api/transports/fetch-json'
-import { createLiveHistory, periodsInMinutes } from './core/channels/live-history'
+import { defaultPeriodSeconds } from './core/channels/duration'
+import { createLiveHistory } from './core/channels/live-history'
 import { simulateReadings } from './core/channels/demo'
 import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
 import {
-  defaultPeriodMinutes,
-  type DisplayPeriod,
   loadDemoProfile,
   storeDemoProfile,
   loadRecorderPreferences,
-  isValidRefreshInterval,
   removeRecorderProfile,
   storeInterfaceLanguage,
   storeRecorderProfile,
@@ -43,7 +42,7 @@ const profiles = shallowRef<RecorderProfile[]>([])
 const selectedId = ref('')
 const address = ref('')
 const isDemo = computed(() => address.value.trim() === demo.value.origin)
-const recorderPicker = ref<InstanceType<typeof RecorderPicker>>()
+const recorderInput = ref<InstanceType<typeof RecorderInput>>()
 const pending = ref(false)
 const monitoring = ref(false)
 const view = ref<'live' | 'archive'>('live')
@@ -54,13 +53,7 @@ const history = shallowRef(liveHistory.view())
 let historyBreak = true
 const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
-const profileDialog = ref<HTMLDialogElement>()
-const draftName = ref('')
-const draftAddress = ref('')
-const draftPeriod = ref<DisplayPeriod>(defaultPeriodMinutes)
-const draftInterval = ref<number | string>(liveIntervalSeconds)
-const draftIntervalInvalid = ref(false)
-const draftInvalid = ref(false)
+const profileDialog = ref<InstanceType<typeof RecorderSettingsDialog>>()
 const activeOrigin = shallowRef<URL>()
 
 try {
@@ -79,19 +72,20 @@ const orderedProfiles = computed(() =>
     (left.name || left.origin).localeCompare(right.name || right.origin, locale.value),
   ),
 )
+const options = computed(() => [{ ...demo.value, name: demo.value.name || t('demo') }, ...orderedProfiles.value])
 const archiveDefaultRecorder = computed(() => {
-  if (isDemo.value) return ''
+  if (isDemo.value) return demo.value.origin
   if (activeOrigin.value) return activeOrigin.value.origin
   try { return parseRecorderOrigin(address.value).origin } catch { return '' }
 })
 const archiveRecorders = computed(() => {
   const preferred = archiveDefaultRecorder.value
-  const byOrigin = new Map(orderedProfiles.value.map(profile => [profile.origin, profile]))
+  const byOrigin = new Map(options.value.map(profile => [profile.origin, profile]))
   if (preferred && !byOrigin.has(preferred)) return [{ origin: preferred, name: '' }, ...byOrigin.values()]
   return [...byOrigin.values()]
 })
 const selectedProfile = computed(() => isDemo.value ? demo.value : profiles.value.find(profile => profile.id === selectedId.value))
-const periodMinutes = computed(() => selectedProfile.value?.periodMinutes ?? defaultPeriodMinutes)
+const periodSeconds = computed(() => selectedProfile.value?.periodSeconds ?? defaultPeriodSeconds)
 const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
 const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
 watch(refreshIntervalSeconds, () => polling.intervalChanged())
@@ -140,7 +134,6 @@ function clearReadings() {
   error.value = undefined
 }
 
-const options = computed(() => [{ ...demo.value, name: demo.value.name || t('demo') }, ...orderedProfiles.value])
 
 function updateAddress(value: string, chosenId?: string) {
   let normalized = value.trim()
@@ -158,12 +151,6 @@ function updateAddress(value: string, chosenId?: string) {
 }
 
 function openProfileEditor() {
-  draftName.value = selectedProfile.value?.name ?? ''
-  draftAddress.value = address.value
-  draftInterval.value = refreshIntervalSeconds.value
-  draftPeriod.value = periodMinutes.value
-  draftIntervalInvalid.value = false
-  draftInvalid.value = false
   storageIssue.value = false
   profileDialog.value?.showModal()
 }
@@ -177,15 +164,20 @@ function persistProfile(profile: RecorderProfile) {
   return true
 }
 
-function saveProfile() {
-  draftInvalid.value = false
-  draftIntervalInvalid.value = !isValidRefreshInterval(draftInterval.value)
-  if (draftIntervalInvalid.value) return
-  const settings = {
-    name: draftName.value.trim(),
-    refreshIntervalSeconds: Number(draftInterval.value),
-    periodMinutes: draftPeriod.value,
+function saveCollapsedChannels(id: string, collapsedChannels: string[]) {
+  if (id === demo.value.id) {
+    demo.value = { ...demo.value, collapsedChannels }
+    withStorage(storage => storeDemoProfile(storage, demo.value))
+    return
   }
+  const profile = profiles.value.find(item => item.id === id)
+  if (!profile) return
+  const updated = { ...profile, collapsedChannels }
+  profiles.value = profiles.value.map(item => item.id === id ? updated : item)
+  withStorage(storage => storeRecorderProfile(storage, updated))
+}
+
+function saveProfile(settings: Omit<RecorderProfile, 'id'>) {
   if (isDemo.value) {
     const profile = { ...demo.value, ...settings }
     if (!withStorage(storage => storeDemoProfile(storage, profile))) return
@@ -193,19 +185,11 @@ function saveProfile() {
     profileDialog.value?.close()
     return
   }
-  let origin: URL
-  try {
-    origin = parseRecorderOrigin(draftAddress.value)
-  } catch (failure) {
-    if (!(failure instanceof RecorderError)) throw failure
-    draftInvalid.value = true
-    return
-  }
-
-  const profile: RecorderProfile = {
-    id: selectedProfile.value?.id ?? profiles.value.find(item => item.origin === origin.origin)?.id ?? crypto.randomUUID(),
+  const previous = selectedProfile.value ?? profiles.value.find(item => item.origin === settings.origin)
+  const profile = {
     ...settings,
-    origin: origin.origin,
+    collapsedChannels: previous?.collapsedChannels,
+    id: previous?.id ?? crypto.randomUUID(),
   }
   if (!persistProfile(profile)) return
   if (activeOrigin.value?.origin !== profile.origin) clearReadings()
@@ -224,7 +208,7 @@ function deleteProfile() {
 }
 
 function toggleMonitoring() {
-  recorderPicker.value?.close()
+  recorderInput.value?.close()
   if (monitoring.value) {
     stopMonitoring()
     return
@@ -304,15 +288,17 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
   <main>
     <div v-show="view === 'live'">
     <form @submit.prevent="toggleMonitoring">
-      <label for="recorder-address">{{ t('recorder') }}</label>
-      <div class="row">
-        <RecorderPicker id="recorder-address" ref="recorderPicker" :value="address" :options="options"
-          :selected-id="selectedId"
-          :invalid="addressInvalid" :described-by="addressInvalid ? 'read-error' : undefined" @change="updateAddress" />
-        <button type="submit" :disabled="!monitoring && !address.trim()">
-          {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
-        </button>
-        <button type="button" @click="openProfileEditor">{{ t('configure') }}</button>
+      <div>
+        <span class="field-label">{{ t('recorder') }}</span>
+        <div class="row">
+          <RecorderInput id="recorder-address" ref="recorderInput" :value="address" :options="options"
+            :selected-id="selectedId"
+            :invalid="addressInvalid" :described-by="addressInvalid ? 'read-error' : undefined" @change="updateAddress" />
+          <button type="submit" :disabled="!monitoring && !address.trim()">
+            {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
+          </button>
+          <button type="button" @click="openProfileEditor">{{ t('configure') }}</button>
+        </div>
       </div>
       <p v-if="monitoring || snapshot" role="status">
         <template v-if="monitoring && !visible">{{ t('pausedHidden') }}</template>
@@ -327,67 +313,14 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       </p>
     </form>
 
-    <dialog ref="profileDialog" aria-labelledby="profile-editor-title">
-      <form @submit.prevent="saveProfile">
-        <h2 id="profile-editor-title">{{ t('recorderSettings') }}</h2>
-        <div>
-          <label for="profile-address">{{ t('address') }}</label>
-          <input
-            id="profile-address"
-            v-model="draftAddress"
-            :readonly="isDemo"
-            type="text"
-            inputmode="url"
-            autocomplete="off"
-            spellcheck="false"
-            autofocus
-            :aria-invalid="draftInvalid || undefined"
-            :aria-describedby="draftInvalid ? 'profile-address-error' : undefined"
-            @input="draftInvalid = false"
-          />
-          <p v-if="draftInvalid" id="profile-address-error" role="alert">
-            {{ t('errors.invalidAddress') }}
-          </p>
-        </div>
-        <div>
-          <label for="profile-name">{{ t('recorderName') }}</label>
-          <input id="profile-name" v-model="draftName" type="text" maxlength="100" />
-        </div>
-        <div>
-          <label for="profile-interval">{{ t('refreshInterval') }}</label>
-          <input
-            id="profile-interval"
-            v-model.number="draftInterval"
-            type="number"
-            min="1"
-            max="86400"
-            step="1"
-            required
-            :aria-invalid="draftIntervalInvalid || undefined"
-            :aria-describedby="draftIntervalInvalid ? 'profile-interval-error' : undefined"
-            @input="draftIntervalInvalid = false"
-          />
-          <p v-if="draftIntervalInvalid" id="profile-interval-error" role="alert">{{ t('invalidRefreshInterval') }}</p>
-        </div>
-        <label>{{ t('plot.period') }}
-          <select id="profile-period" v-model="draftPeriod">
-            <option v-for="period in periodsInMinutes" :key="period" :value="period">
-              {{ t(`plot.periods.${period}`) }}
-            </option>
-          </select>
-        </label>
-        <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
-        <div class="row">
-          <button v-if="selectedProfile && !isDemo" type="button" @click="deleteProfile">{{ t('remove') }}</button>
-          <button type="button" @click="profileDialog?.close()">{{ t('cancel') }}</button>
-          <button type="submit" :disabled="!draftAddress.trim()">{{ t('save') }}</button>
-        </div>
-      </form>
-    </dialog>
+    <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
+      :is-demo="isDemo" :storage-issue="storageIssue" @save="saveProfile" @remove="deleteProfile" />
 
     <ChannelReadings v-if="snapshot" :snapshot="snapshot" :stale="!!error" />
-    <LiveChart :history="history" :minutes="periodMinutes" />
+    <LiveChart :key="selectedId" :history="history" :seconds="periodSeconds" :recorder="selectedProfile"
+      @collapse="saveCollapsedChannels" />
     </div>
-    <ArchiveView v-show="view === 'archive'" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder" />
+    <ArchiveView v-show="view === 'archive'" :demo-origin="demo.origin" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder"
+      @collapse="saveCollapsedChannels" />
   </main>
 </template>

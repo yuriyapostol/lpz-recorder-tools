@@ -22,6 +22,9 @@ body {
 header, section .row {
   justify-content: space-between;
   padding-block: 1rem;
+}
+
+header, section[aria-labelledby="channel-heading"] .row {
   border-bottom: 1px solid var(--line);
 }
 
@@ -29,7 +32,7 @@ h1, h2, p { margin: 0; }
 h1, h2 { font-size: 1.125rem; }
 main, section { margin-top: 2rem; }
 form { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
-label { font-weight: 500; }
+.field-label { display: block; font-size: 1rem; margin-bottom: .375rem; font-weight: 500; }
 
 input, button, select {
   font: inherit;
@@ -45,9 +48,8 @@ input {
   min-width: 0;
 }
 
-label + input { margin-top: .375rem; }
-label > select, label > input { display: block; margin-top: .375rem; }
 select {
+  display: block;
   appearance: none;
   max-width: 100%;
   min-width: 0;
@@ -66,41 +68,153 @@ select {
 .header-switch { gap: .65rem; font-size: .875rem; }
 .header-switch a { color: LinkText; text-underline-offset: .18em; }
 .header-switch [aria-current] { font-weight: 700; }
+nav.header-switch { gap: .125rem; }
+nav.header-switch > * { padding: .25rem .75rem; }
+nav.header-switch [aria-current="page"] {
+  background: CanvasText;
+  color: Canvas;
+  border-radius: 999px;
+}
 .archive-view { margin-top: 1rem; }
 .archive-source {
   display: grid;
   gap: .65rem;
   padding: 1rem;
-  margin-block: .85rem 1rem;
+  margin-bottom: 1rem;
   border: 2px dashed color-mix(in srgb, CanvasText 30%, Canvas);
   border-radius: .5rem;
 }
 .archive-source.dragging { border-color: Highlight; background: color-mix(in srgb, Highlight 12%, Canvas); }
-.archive-source p { margin: 0; }
-.archive-source h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.archive-source p, .archive-info p { margin: 0; }
+.archive-info {
+  display: grid;
+  gap: .25rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  background: color-mix(in srgb, black 7%, Canvas);
+  border: 1px solid color-mix(in srgb, CanvasText 40%, Canvas);
+  border-radius: .5rem;
+  overflow-wrap: anywhere;
+}
+.archive-info h2 { font-size: 1rem; }
 .archive-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .archive-actions [hidden] { display: none; }
 .archive-result p { margin: 0; }
-.archive-address { overflow-wrap: anywhere; }
-.archive-channel select { min-width: min(100%, 14rem); }
-.archive-result { display: grid; gap: .75rem; }
-.archive-table { max-height: 30rem; }
-.table-pages { display: flex; align-items: center; justify-content: end; gap: .5rem; margin-top: .5rem; }
-.export-footer { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .75rem; }
-.series-plot {
+.archive-result { display: grid; grid-template-columns: minmax(0, 1fr); }
+dialog.archive-table-dialog { width: min(44rem, 96vw); }
+.archive-table-dialog form { padding: clamp(.75rem, 3vw, 1.25rem); }
+.archive-table-dialog h2 { overflow-wrap: anywhere; }
+.archive-table { max-height: min(32rem, 62dvh); overflow: auto; }
+.archive-table th { position: sticky; top: 0; background: Canvas; }
+.archive-table :is(th, td) { white-space: nowrap; }
+@media (max-width: 36rem) {
+  .archive-table { font-size: .75rem; }
+  .archive-table :is(th, td) { padding: .5rem .1875rem; }
+  .archive-table td:nth-child(-n+2) { min-width: 10.5ch; white-space: normal; overflow-wrap: normal; }
+}
+.table-pages { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .5rem; }
+.channel-panel {
   --plot-label-font: 12px system-ui;
+  --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: .625rem 1rem;
+  min-width: 0;
+  padding: .75rem 1rem;
   border: 1px solid var(--line);
   border-radius: .5rem;
-  padding: .65rem;
-  margin-block: .75rem;
 }
-.series-plot canvas { display: block; width: 100%; height: clamp(12rem, 40vw, 21rem); color: light-dark(#005ac7, #52dcff); cursor: crosshair; touch-action: manipulation; }
-.plot-reading { display: grid; justify-items: center; gap: .2rem; text-align: center; font-variant-numeric: tabular-nums; }
-.plot-reading-time { font: var(--plot-label-font); }
-.plot-reading-value { font-weight: 600; }
-.recorder-picker { position: relative; flex: 1 1 16rem; min-width: 0; }
-.recorder-picker input { padding-right: 2.5rem; }
-.recorder-picker button {
+#live-plot-heading + .channel-panel, .channel-panel + .channel-panel { margin-top: 1rem; }
+.channel-panel h3 { grid-area: 1 / 1; margin: 0; font-size: 1rem; }
+.channel-toggle, .table-action, .export-action {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  border: 0;
+  padding: .25rem 0;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.channel-toggle { width: 100%; font-weight: 650; overflow-wrap: anywhere; }
+.channel-toggle small { display: block; margin-top: .25rem; color: var(--muted); font: var(--plot-label-font); }
+.channel-actions { grid-area: 1 / 3; display: flex; gap: .125rem; }
+.table-action, .export-action { justify-content: center; width: 2.25rem; height: 2.25rem; }
+.table-action:hover, .export-action:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+.channel-content:not([hidden]), .series-plot { display: contents; }
+.plot-area, .channel-content > p, .series-plot > p { grid-column: 1 / -1; min-width: 0; }
+.disclosure-icon { flex: none; }
+.channel-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.plot-area { position: relative; }
+.plot-range {
+  position: absolute;
+  inset: auto 0 0;
+  height: 32px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  column-gap: .3em;
+  font: var(--plot-label-font);
+  line-height: 15px;
+  pointer-events: none;
+}
+.series-plot canvas { display: block; width: 100%; height: clamp(8rem, 22vw, 10rem); color: light-dark(#005ac7, #52dcff); cursor: crosshair; touch-action: pan-y pinch-zoom; }
+.plot-metrics {
+  grid-area: 1 / 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: .625rem 1.5rem;
+  max-width: min(32rem, 62vw);
+}
+.plot-reading { display: grid; justify-items: end; gap: .25rem; font-variant-numeric: tabular-nums; }
+.plot-reading-time { font: var(--plot-label-font); color: var(--muted); }
+.plot-reading-value { display: flex; align-items: baseline; justify-content: end; flex-wrap: wrap; gap: .125rem .4rem; line-height: 1.25; }
+.plot-reading-label { font-size: .8125rem; color: var(--muted); }
+.plot-reading-value strong { font-weight: 600; }
+.plot-reading:first-child strong { color: light-dark(#005ac7, #52dcff); }
+@media (max-width: 48rem) {
+  .channel-panel { gap: .5rem; padding: .625rem .75rem; }
+  .plot-metrics { max-width: 40vw; }
+  .plot-metrics:has(.plot-reading:nth-child(2)) {
+    grid-area: 2 / 1 / auto / -1;
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .375rem;
+    margin-top: .25rem;
+  }
+  .plot-reading { font-size: .875rem; text-align: right; overflow-wrap: anywhere; }
+  .plot-metrics:has(.plot-reading:nth-child(2)) .plot-reading { justify-items: center; text-align: center; }
+  .plot-metrics:has(.plot-reading:nth-child(2)) .plot-reading-value { justify-content: center; }
+}
+@media (max-width: 34rem) {
+  .channel-panel { column-gap: .375rem; padding-inline: .625rem; }
+  .channel-panel h3 { font-size: .9375rem; }
+  .channel-toggle { gap: .375rem; }
+  .plot-metrics:has(.plot-reading:nth-child(2)) .plot-reading-value { flex-direction: column; align-items: center; gap: .25rem; }
+}
+@media (max-width: 28rem) {
+  .archive-result .plot-metrics:not(:has(.plot-reading:nth-child(2))) {
+    grid-area: 2 / 1 / auto / -1;
+    max-width: none;
+    justify-content: start;
+    padding-left: 1.375rem;
+  }
+  .archive-result .plot-metrics:has(.plot-reading:only-child) .plot-reading {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .25rem .75rem;
+  }
+}
+.recorder-input { position: relative; flex: 1 1 16rem; min-width: 0; }
+.recorder-input input { padding-right: 2.5rem; }
+.recorder-input button {
   position: absolute;
   inset: 1px 1px 1px auto;
   padding: .5rem;
@@ -108,8 +222,8 @@ select {
   background: transparent;
   color: inherit;
 }
-.recorder-picker svg { display: block; }
-.recorder-picker button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.recorder-input svg { display: block; }
+.recorder-input button[aria-expanded="true"] svg { transform: rotate(180deg); }
 
 .recorder-options {
   position: absolute;
@@ -142,14 +256,36 @@ section p { margin-block: .75rem; }
 
 dialog {
   width: min(26rem, 94vw);
-  padding: 1.25rem;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: .5rem;
 }
 
+dialog form { position: relative; padding: 1.25rem; }
+.dialog-heading { padding-right: 1.75rem; }
+.dialog-close {
+  position: absolute;
+  top: .25rem;
+  right: .25rem;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  appearance: none;
+  background: none;
+  border: 0;
+  color: inherit;
+  opacity: .7;
+}
+.dialog-close:hover, .dialog-close:focus-visible { opacity: 1; }
 dialog::backdrop { background: rgb(0 0 0 / 30%); }
-dialog .row { justify-content: flex-end; border: 0; padding: 0; }
+dialog .row { justify-content: flex-start; border: 0; padding: 0; }
 dialog select { width: 100%; }
+.input-hint { color: color-mix(in srgb, CanvasText 60%, Canvas); font-weight: 400; }
+.duration-input { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; column-gap: .5rem; align-items: end; }
+.duration-input > div:first-child { display: contents; }
+.duration-input .field-label { grid-column: 1 / -1; }
 .archive-import-dialog .archive-clock-note { margin: 0; }
 .archive-import-dialog .row { margin-top: .375rem; }
 
@@ -166,6 +302,7 @@ tbody th { font-weight: 400; }
 .channel-value { font-weight: 600; font-variant-numeric: tabular-nums; white-space: pre-wrap; }
 
 @media (max-width: 40rem) {
-  .recorder-picker { flex-basis: 100%; }
+  .recorder-input { flex-basis: 100%; }
   .row > button { flex: auto; }
+  dialog .row > button { flex: none; }
 }

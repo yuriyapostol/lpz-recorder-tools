@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import Dialog from './Dialog.vue'
+import Select from './Select.vue'
 import { downloadBlob } from './exporters/download'
 
 type Format = 'csv' | 'json' | 'lpr'
@@ -11,11 +13,11 @@ const props = defineProps<{
   createFile: (format: Format, separator: ',' | ';') => { blob: Blob; name: string } | undefined
 }>()
 const { t } = useI18n()
-const dialog = ref<HTMLDialogElement>()
-const titleId = useId()
+const dialog = ref<InstanceType<typeof Dialog>>()
 const format = ref<Format>('csv')
 const separator = ref<',' | ';'>(',')
 const failed = ref(false)
+const actionLabel = computed(() => props.channelLabel ? t('export.action', { name: props.channelLabel }) : t('export.open'))
 const isAvailable = computed(() => props.formats.includes(format.value))
 
 function show() {
@@ -38,29 +40,21 @@ function save() {
 </script>
 
 <template>
-  <footer class="export-footer">
-    <button type="button" @click="show">{{ t('export.open') }}</button>
-  </footer>
-  <dialog ref="dialog" :aria-labelledby="titleId">
-    <form @submit.prevent="save">
-      <h2 :id="titleId">{{ t('export.open') }}</h2>
-      <p v-if="channelLabel && format !== 'lpr'">{{ t('export.channel', { name: channelLabel }) }}</p>
-      <label>{{ t('export.format') }}
-        <select v-model="format" autofocus @change="failed = false">
-          <option v-for="item in formats" :key="item" :value="item">{{ t(`export.formats.${item}`) }}</option>
-        </select>
-      </label>
-      <label v-if="format === 'csv'">{{ t('export.separator') }}
-        <select v-model="separator">
-          <option value=",">{{ t('export.comma') }}</option>
-          <option value=";">{{ t('export.semicolon') }}</option>
-        </select>
-      </label>
-      <p v-if="failed" role="alert">{{ t('export.failed') }}</p>
-      <div class="row">
-        <button type="button" @click="dialog?.close()">{{ t('cancel') }}</button>
-        <button type="submit" :disabled="!isAvailable">{{ t('export.download') }}</button>
-      </div>
-    </form>
-  </dialog>
+  <button type="button" class="export-action" :aria-label="actionLabel" :title="actionLabel" @click="show">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+    </svg>
+  </button>
+  <Dialog ref="dialog" :title="t('export.open')" :submit-label="t('export.download')" :disabled="!isAvailable" @submit="save">
+    <p v-if="channelLabel && format !== 'lpr'">{{ t('export.channel', { name: channelLabel }) }}</p>
+    <Select v-model="format" :label="t('export.format')" autofocus @change="failed = false">
+      <option v-for="item in formats" :key="item" :value="item">{{ t(`export.formats.${item}`) }}</option>
+    </Select>
+    <Select v-if="format === 'csv'" v-model="separator" :label="t('export.separator')">
+      <option value=",">{{ t('export.comma') }}</option>
+      <option value=";">{{ t('export.semicolon') }}</option>
+    </Select>
+    <p v-if="failed" role="alert">{{ t('export.failed') }}</p>
+  </Dialog>
 </template>

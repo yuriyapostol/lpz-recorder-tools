@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createLiveHistory, periodsInMinutes } from '../src/core/channels/live-history'
+import { createLiveHistory } from '../src/core/channels/live-history'
 import { reduceLivePoints } from '../src/core/channels/plot'
 
 const channel = { number: '1', name: 'Temperature', unit: '°C', value: '12,5' }
@@ -10,10 +10,10 @@ describe('live history', () => {
     for (let second = 0; second <= 86402; second++) history.append(second * 1000, [channel], false)
     const { length, options, points } = history.view()
     expect(length).toBe(86401)
-    for (const minutes of periodsInMinutes) {
-      const window = points(options[0], minutes)
-      expect(window.length).toBe(minutes * 60 + 1)
-      expect(window[0].time).toBe(86402000 - minutes * 60000)
+    for (const seconds of [86400, 18000, 3600, 900, 300, 120, 90, 60, 7, 1]) {
+      const window = points(options[0], seconds)
+      expect(window.length).toBe(seconds + 1)
+      expect(window[0].time).toBe(86402000 - seconds * 1000)
       expect(window.at(-1)?.time).toBe(86402000)
     }
     expect(points(options[0])).toHaveLength(86401)
@@ -25,11 +25,11 @@ describe('live history', () => {
     history.append(300000, [channel], true)
     history.append(301000, [], false)
     const { options, points } = history.view()
-    expect(points(options[0], 5)).toMatchObject([
+    expect(points(options[0], 300)).toMatchObject([
       { time: 300000, value: 12.5, breakBefore: true },
       { time: 301000, value: null },
     ])
-    expect(points(options[0], 15)).toHaveLength(3)
+    expect(points(options[0], 900)).toHaveLength(3)
   })
 
   it('removes channels after their last numeric reading expires', () => {

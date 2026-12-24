@@ -1,47 +1,45 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import ChannelPanel from './ChannelPanel.vue'
 import ExportDialog from './ExportDialog.vue'
 import SeriesPlot from './SeriesPlot.vue'
-import type { LiveChannel } from './core/channels/live-channel'
 import type { LiveHistoryView } from './core/channels/live-history'
+import type { RecorderProfile } from './storage/recorder-preferences'
 import { liveChannelFile } from './exporters/live'
+import { providePlotMarkers, resetMarkers } from './plot-markers'
 
-const props = defineProps<{ history: LiveHistoryView; minutes: number }>()
+const props = defineProps<{ history: LiveHistoryView; seconds: number; recorder?: RecorderProfile }>()
+const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
 const { t, locale } = useI18n()
-const selection = ref('')
-const selected = computed(() => props.history.options.find(item => item.key === selection.value) ?? props.history.options[0])
-const label = (channel: LiveChannel) =>
-  [channel.number, channel.name].filter(Boolean).join(' · ') || t('name')
-const points = computed(() => selected.value ? props.history.points(selected.value, props.minutes) : [])
+const markers = providePlotMarkers()
+watch(() => props.history.length, length => {
+  if (!length) resetMarkers(markers)
+})
+const dates = computed(() => new Intl.DateTimeFormat(locale.value, {
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+}))
+const formatTime = (time: number) => dates.value.format(Math.round(time / 1000) * 1000)
 
-function formatTime(time: number) {
-  return new Date(time).toLocaleString(locale.value, {
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  })
-}
-
-function exportLive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
-  if (!selected.value || format === 'lpr') return
-  return liveChannelFile(selected.value.channel, props.history.points(selected.value), format, separator)
+function exportLive(entry: LiveHistoryView['options'][number], format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
+  if (format !== 'lpr') return liveChannelFile(entry.channel, props.history.points(entry), format, separator)
 }
 </script>
 
 <template>
   <section v-if="history.length" aria-labelledby="live-plot-heading">
-    <div class="row">
-      <h2 id="live-plot-heading">{{ t('plot.live') }}</h2>
-      <label v-if="selected">{{ t('name') }}
-        <select :value="selected.key" @change="selection = ($event.target as HTMLSelectElement).value">
-          <option v-for="{ key, channel } in history.options" :key="key" :value="key">{{ label(channel) }}</option>
-        </select>
-      </label>
-    </div>
-    <template v-if="selected">
-      <SeriesPlot :key="selected.key" :points="points" :duration-ms="minutes * 60_000" :label="label(selected.channel)" :format-time="formatTime" />
-      <ExportDialog :formats="['csv', 'json']" :channel-label="label(selected.channel)" :create-file="exportLive" />
-    </template>
-    <p v-else>{{ t('plot.empty') }}</p>
+    <h2 id="live-plot-heading">{{ t('plot.live') }}</h2>
+    <p v-if="!history.options.length">{{ t('plot.empty') }}</p>
+    <ChannelPanel v-for="entry in history.options" :key="entry.key" :number="entry.channel.number"
+      :name="entry.channel.name" :recorder="recorder" @collapse="(id, channels) => emit('collapse', id, channels)">
+      <template #actions="{ label }">
+        <ExportDialog :formats="['csv', 'json']" :channel-label="label"
+          :create-file="(format, separator) => exportLive(entry, format, separator)" />
+      </template>
+      <template #default="{ label }">
+        <SeriesPlot :points="history.window(entry, seconds)" :duration-ms="seconds * 1000" :label="label" :format-time="formatTime" />
+      </template>
+    </ChannelPanel>
   </section>
 </template>
