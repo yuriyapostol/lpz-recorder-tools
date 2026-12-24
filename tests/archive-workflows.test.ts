@@ -96,6 +96,32 @@ it('keeps each archive interval and its metadata in CSV, with formula-safe label
     { start: '1970-01-01 00:00:00.000', end_exclusive: '1970-01-01 00:00:00.300', channel: '=fixture', unit: '%', value: 1.25 },
     { start: '1970-01-01 00:00:00.300', end_exclusive: '1970-01-01 00:00:01.000', channel: 'Level', unit: 'm', value: 1.25 },
   ])
+  const selection = { start: 75, end: 650 }
+  const selected = JSON.parse(await archiveChannelJson([base, changed], selection).text())
+  expect(selected.intervals).toMatchObject([
+    { start: '1970-01-01 00:00:00.075', end_exclusive: '1970-01-01 00:00:00.300', unit: '%', raw_word: 1250 },
+    { start: '1970-01-01 00:00:00.300', end_exclusive: '1970-01-01 00:00:00.650', unit: 'm', raw_word: 1250 },
+  ])
+  const selectedCsv = await archiveChannelCsv([base, changed], ';', { start: 300, end: 650 }).text()
+  expect(selectedCsv.split('\r\n').slice(1)).toEqual([
+    '1970-01-01 00:00:00.300;1970-01-01 00:00:00.650;7;"Level";"m";1000000;1.25;1250', '',
+  ])
+})
+
+it('exports only the selected monitoring points, including both boundaries', async () => {
+  const channel = { number: '7', name: 'Flow', unit: 'L' }
+  const points = [
+    { time: 0, value: 3 }, { time: 1000, value: 4, source: 'archive' as const },
+    { time: 2000, value: 5 }, { time: 3000, value: 6 },
+  ]
+  const selection = { start: 1000, end: 2000 }
+  const file = liveChannelFile(channel, points, 'json', ',', selection)
+  expect(JSON.parse(await file.blob.text()).samples).toMatchObject([
+    { recorded_at_utc: '1970-01-01T00:00:01.000Z', value: 4 },
+    { received_at_utc: '1970-01-01T00:00:02.000Z', value: 5 },
+  ])
+  const csv = await liveChannelFile(channel, points, 'csv', ',', selection).blob.text()
+  expect(csv.split('\r\n')).toHaveLength(4)
 })
 
 it('uses the selected separator and format for monitoring data', async () => {

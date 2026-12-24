@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ArchiveView from './ArchiveView.vue'
-import ChannelReadings from './ChannelReadings.vue'
 import LiveChart from './LiveChart.vue'
 import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
 import RecorderInput from './RecorderInput.vue'
@@ -53,11 +52,14 @@ const selectedId = ref('')
 const address = ref('')
 const isDemo = computed(() => address.value.trim() === demo.value.origin)
 const recorderInput = ref<InstanceType<typeof RecorderInput>>()
-const pending = ref(false)
 const monitoring = ref(false)
 const view = ref<'live' | 'archive'>('live')
 const visible = ref(!document.hidden)
 const snapshot = shallowRef<Snapshot>()
+const receivedTime = computed(() => snapshot.value && new Date(Math.round(snapshot.value.receivedAt.getTime() / 1000) * 1000)
+  .toLocaleString(locale.value, {
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }))
 let liveHistory = createLiveHistory()
 const history = shallowRef(liveHistory.view())
 let historyBreak = true
@@ -123,6 +125,17 @@ const backfillMessage = computed(() => {
   if (pending) return 'backfill.pending'
   if (unavailable) return received ? 'backfill.partial' : 'backfill.incomplete'
   if (received) return 'backfill.done'
+})
+const monitoringStatus = computed(() => {
+  if (monitoring.value && !visible.value) return t('pausedHidden')
+  const failure = error.value
+  if (failure && failure.code !== 'invalidAddress' && (monitoring.value || !snapshot.value)) {
+    const message = t(`errors.${failure.code}`, { status: failure.status })
+    return monitoring.value ? `${message} ${t('retrying')}` : message
+  }
+  if (!monitoring.value) return snapshot.value ? t('paused') : ''
+  if (!snapshot.value) return t('loading')
+  return backfillMessage.value ? t(backfillMessage.value) : ''
 })
 const chartProfile = computed(() => {
   const profile = selectedProfile.value
@@ -423,7 +436,6 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
   const origin = activeOrigin.value
   if (!origin) return false
 
-  pending.value = true
   try {
     const channels = await readLiveChannels(origin, readJson, signal)
     if (signal.aborted) return false
@@ -464,8 +476,6 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       error.value = failure instanceof RecorderError ? failure : new RecorderError('network')
     }
     return false
-  } finally {
-    pending.value = false
   }
 }
 </script>
@@ -504,27 +514,20 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
           </button>
           <button type="button" @click="openProfileEditor()">{{ t('configure') }}</button>
         </div>
+        <p v-if="snapshot || monitoringStatus" class="monitoring-status">
+          <time v-if="snapshot" :datetime="snapshot.receivedAt.toISOString()">{{ t('lastRead', { time: receivedTime }) }}</time>
+          <span v-if="monitoringStatus" role="status">{{ snapshot ? ` · ${monitoringStatus}` : monitoringStatus }}</span>
+        </p>
       </div>
-      <p v-if="monitoring || snapshot" role="status">
-        <template v-if="monitoring && !visible">{{ t('pausedHidden') }}</template>
-        <template v-else-if="!monitoring">{{ t('paused') }}</template>
-        <template v-else-if="pending">{{ t('loading') }}</template>
-        <template v-else-if="error">{{ t('retrying') }}</template>
-        <template v-else>{{ t('autoRefresh', { seconds: refreshIntervalSeconds }) }}</template>
-      </p>
       <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
-      <p v-if="error" id="read-error" role="alert">
-        {{ t(`errors.${error.code}`, { status: error.status }) }}
-      </p>
+      <p v-if="addressInvalid" id="read-error" role="alert">{{ t('errors.invalidAddress') }}</p>
     </form>
 
     <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
       :is-demo="isDemo" :storage-issue="storageIssue" :dynamic-scale="dynamicPlotScale" @save="saveProfile" @remove="deleteProfile" />
 
-    <ChannelReadings v-if="snapshot" :snapshot="snapshot" :stale="!!error" />
-    <p v-if="snapshot && monitoring && visible && backfillMessage" role="status">{{ t(backfillMessage) }}</p>
     <LiveChart :key="selectedId" :dynamic-scale="dynamicPlotScale" :scales="channelScales"
-      :history="history" :seconds="periodSeconds" :recorder="chartProfile"
+      :history="history" :seconds="periodSeconds" :recorder="chartProfile" :snapshot="snapshot"
       @collapse="saveCollapsedChannels" />
     </div>
     <ArchiveView v-show="view === 'archive'" :dynamic-scale="dynamicPlotScale"

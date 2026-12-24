@@ -35,8 +35,9 @@ export function mergePlotScales(
 export function plotScale(
   extrema: ReturnType<typeof plotExtrema>, configured?: PlotScale,
 ): PlotScale | undefined {
-  let minimum = configured?.minimum ?? Infinity
-  let maximum = configured?.maximum ?? -Infinity
+  if (configured) return configured
+  let minimum = Infinity
+  let maximum = -Infinity
   for (const group of extrema) {
     minimum = Math.min(minimum, group.minimum.value!)
     maximum = Math.max(maximum, group.maximum.value!)
@@ -48,6 +49,24 @@ export function plotScale(
     maximum += margin
   }
   return { minimum, maximum }
+}
+
+export function plotGridValues({ minimum, maximum }: PlotScale) {
+  const idealStep = (maximum - minimum) / 5
+  const magnitude = 10 ** Math.floor(Math.log10(idealStep))
+  if (!Number.isFinite(magnitude) || !magnitude) return [minimum, maximum]
+  const factor = idealStep / magnitude
+  const factors = magnitude < 1 ? [1, 2, 2.5, 5, 10] : [1, 2, 5, 10]
+  const closest = factors.reduce((best, value) => Math.abs(value - factor) < Math.abs(best - factor) ? value : best)
+  const rounded = closest * magnitude
+  const integersFit = Math.floor(maximum) - Math.ceil(minimum) >= 2
+  const step = integersFit ? Math.max(1, rounded) : rounded
+  const first = Math.ceil(minimum / step - 1e-9)
+  const last = Math.floor(maximum / step + 1e-9)
+  if (last < first || last - first > 10 || !Number.isSafeInteger(first) || !Number.isSafeInteger(last)) {
+    return [minimum, maximum]
+  }
+  return Array.from({ length: last - first + 1 }, (_, index) => Number(((first + index) * step).toPrecision(15)))
 }
 
 export function parseLiveValue(value: string): number | null {

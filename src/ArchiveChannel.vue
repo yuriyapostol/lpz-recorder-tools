@@ -6,8 +6,10 @@ import ArchiveTableDialog from './ArchiveTableDialog.vue'
 import ExportDialog from './ExportDialog.vue'
 import SeriesPlot from './SeriesPlot.vue'
 import { indexLprChannel } from './core/archives/lpr-channel'
+import type { TimeRange } from './core/channels/plot'
 import { archiveChannelCsv, archiveChannelJson } from './exporters/archive'
 import type { LprBlock } from './parsers/lpr'
+import { usePlotMarkers } from './plot-markers'
 
 const props = defineProps<{
   chain: readonly LprBlock[]
@@ -18,6 +20,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
 const { t } = useI18n()
+const markers = usePlotMarkers()
 const channel = computed(() => {
   try { return indexLprChannel(props.chain) } catch { return undefined }
 })
@@ -51,22 +54,23 @@ const scale = computed(() => {
   if (minimum < maximum) return { minimum, maximum }
 })
 
-function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';') {
+function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', selection?: TimeRange) {
   if (format === 'lpr') return { blob: props.source.blob, name: props.source.name }
   const channel = props.chain[0]
   if (!channel) return
   const name = props.source.name.replace(/\.lpr$/i, '')
-  const blob = format === 'csv' ? archiveChannelCsv(props.chain, separator) : archiveChannelJson(props.chain)
+  const blob = format === 'csv' ? archiveChannelCsv(props.chain, separator, selection) : archiveChannelJson(props.chain, selection)
   return { blob, name: `${name}-${channel.channelId}.${format}` }
 }
 </script>
 
 <template>
-  <ChannelPanel :number="String(chain[0].channelId)" :name="chain.at(-1)?.channelName ?? ''" :recorder="recorder"
+  <ChannelPanel :number="String(chain[0].channelId)" :name="chain.at(-1)?.channelName ?? ''" :recorder="recorder" archive-id
     @collapse="(id, channels) => emit('collapse', id, channels)">
-    <template #actions="{ label }">
+    <template #actions="{ label, collapsed }">
       <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" />
-      <ExportDialog :formats="exportFormats" :channel-label="label" :create-file="exportArchive" />
+      <ExportDialog v-if="!collapsed" :formats="exportFormats" :channel-label="label"
+        :selection="markers.selection" :create-file="exportArchive" />
     </template>
     <template #default="{ label }">
       <p v-if="channel?.unsupported" role="status">{{ t('archive.unsupported') }}</p>

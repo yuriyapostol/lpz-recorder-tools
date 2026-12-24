@@ -1,5 +1,5 @@
 import type { LiveChannel } from '../core/channels/live-channel'
-import type { PlotPoint } from '../core/channels/plot'
+import type { PlotPoint, TimeRange } from '../core/channels/plot'
 import { csvText } from './csv-text'
 
 export function liveChannelFile(
@@ -7,8 +7,10 @@ export function liveChannelFile(
   points: readonly PlotPoint[],
   format: 'csv' | 'json',
   separator: ',' | ';',
+  selection?: TimeRange,
 ) {
-  const rows = points.map(({ time, value, breakBefore, source }) => {
+  const selected = selection ? points.filter(point => point.time >= selection.start && point.time <= selection.end) : points
+  const rows = selected.map(({ time, value, breakBefore, source }) => {
     const timestamp = new Date(time).toISOString()
     return {
       received_at_utc: source === 'archive' ? null : timestamp,

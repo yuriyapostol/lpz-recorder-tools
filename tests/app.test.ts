@@ -57,28 +57,38 @@ describe('live channel panels', () => {
     const { default: LiveChart } = await import('../src/LiveChart.vue')
     const { createLiveHistory } = await import('../src/core/channels/live-history')
     const history = createLiveHistory()
-    history.append(1000, [
+    const channels = [
       { number: '1', name: 'Flow', value: '3', unit: 'L' },
       { number: '2', name: 'Pressure', value: '5', unit: 'bar' },
       { number: '3', name: 'Temperature', value: '?', unit: '°C' },
-    ], true)
+    ]
+    history.append(1000, channels, true)
     const app = createSSRApp(LiveChart, {
       history: history.view(), seconds: 60,
       recorder: { id: 'one', name: '', origin: 'https://example.test', collapsedChannels: ['2'] },
+      snapshot: { channels },
     })
     app.use(createI18n({ legacy: false, locale: 'en', messages }))
     const html = await renderToString(app)
     expect(html.match(/class="channel-toggle"/g)).toHaveLength(3)
     expect(html.match(/<canvas/g)).toHaveLength(2)
+    expect(html).toContain('Channels (3)')
+    expect(html).not.toContain('monitoring-status')
+    expect(html).not.toContain('<table')
     expect(html).not.toContain('class="plot-scale-toggle"')
-    expect(html).toContain('Pressure<small>Channel 2</small>')
-    expect(html).not.toContain('5 bar')
-    expect(html).toContain('3 L')
+    expect(html).toMatch(/Pressure\s*<small class="plot-reading-label channel-number">Channel 2<\/small>/)
+    expect(html).not.toContain('>bar</span>')
+    expect(html).toContain('<strong>3</strong>')
+    expect(html).toContain('<span class="plot-reading-unit">L</span>')
+    expect(html.match(/class="plot-reading-value"/g)).toHaveLength(1)
     expect(html).toContain(messages.en.plot.empty)
-    expect(html).toContain(`<span class="plot-reading-label">${messages.en.plot.current}</span>`)
+    expect(html).not.toContain('plot-reading-time')
+    expect(html).not.toContain('At marker')
+    expect(html).not.toContain('Latest')
     expect(html).not.toContain(messages.en.plot.minimum)
     expect(html).not.toContain(messages.en.plot.maximum)
-    expect(html.match(/class="export-action"/g)).toHaveLength(3)
+    expect(html.match(/class="export-action"/g)).toHaveLength(2)
+    expect(html).toContain('>Channel 1 — Flow</p>')
   })
 })
 
@@ -89,14 +99,32 @@ it.each(['uk', 'en'])('uses the same %s plot format for local and recorder clock
   async function renderTime(time: number, recorderClock: boolean) {
     const app = createSSRApp({
       setup() {
-        providePlotMarkers()
-        return () => h(SeriesPlot, { points: [{ time, value: 1 }], label: 'Test', recorderClock })
+        providePlotMarkers().selection = { start: time, end: time + 1000 }
+        return () => h(SeriesPlot, {
+          points: [{ time, value: 1 }, { time: time + 1000, value: 2 }], label: 'Test', recorderClock,
+        })
       },
     })
     app.use(createI18n({ legacy: false, locale, messages }))
-    return (await renderToString(app)).match(/class="plot-reading-time">([^<]+)</)?.[1]
+    return (await renderToString(app)).match(/class="plot-range"><span>([^<]+) —</)?.[1]
   }
   const archive = await renderTime(wallClock, true)
   expect(archive).toContain('00:00:00')
   expect(await renderTime(local, false)).toBe(archive)
+})
+
+it('shows the latest reading alongside the extrema of an earlier selection', async () => {
+  const { default: SeriesPlot } = await import('../src/SeriesPlot.vue')
+  const app = createSSRApp({
+    setup() {
+      providePlotMarkers().selection = { start: 0, end: 1000 }
+      return () => h(SeriesPlot, {
+        points: [{ time: 0, value: 1 }, { time: 1000, value: 2 }, { time: 2000, value: 9 }],
+        label: 'Test',
+      })
+    },
+  })
+  app.use(createI18n({ legacy: false, locale: 'en', messages }))
+  const html = await renderToString(app)
+  expect([...html.matchAll(/<strong>([^<]+)<\/strong>/g)].map(match => match[1])).toEqual(['9', '1', '2'])
 })

@@ -32,6 +32,7 @@ defineExpose({ showModal, close })
     <form @submit.prevent="emit('submit')">
       <div class="dialog-heading">
         <h2 :id="titleId">{{ title }}</h2>
+        <slot name="subtitle" />
         <button type="button" class="dialog-close" :aria-label="t('close')" @click="cancel">
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
             <path d="M4 4L16 16M16 4L4 16" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />

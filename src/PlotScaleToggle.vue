@@ -8,6 +8,6 @@ const { t } = useI18n()
 <template>
   <label class="plot-scale-toggle">
     <input v-model="dynamic" type="checkbox" />
-    {{ t('plot.dynamicScale') }}
+    <span>{{ t('plot.dynamicScale') }}</span>
   </label>
 </template>
