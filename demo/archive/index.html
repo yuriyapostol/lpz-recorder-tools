@@ -6,7 +6,20 @@
     <title>Демоархів · LPZ Recorder Tools</title>
   </head>
   <body>
-    <div id="demo-recorder" data-page="archive"><h1>Архів демонстраційного реєстратора</h1></div>
+    <main>
+      <h1>Завантаження файлу архіву</h1>
+      <form id="archive-form">
+        <label><input id="Check1" type="checkbox" value="a1" checked> <span>Весь час</span></label>
+        <label><input id="Check2" type="checkbox" value="a2"> <span>Виберіть період часу</span></label>
+        <label for="meeting-time1">Від</label>
+        <input id="meeting-time1" name="meeting-time" type="datetime-local" step="1" disabled>
+        <label for="meeting-time2">До</label>
+        <input id="meeting-time2" name="meeting-time" type="datetime-local" step="1" disabled>
+        <input id="button" type="button" value="Копіювання архіву">
+      </form>
+      <p id="archive-status" role="status"></p>
+      <p id="archive-error" role="alert"></p>
+    </main>
     <script type="module" src="/src/demo-recorder.ts"></script>
   </body>
 </html>

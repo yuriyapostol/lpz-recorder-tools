@@ -1,5 +1,5 @@
 import type { Connect, Plugin } from 'vite'
-import { demoArchive } from '../src/api/adapters/demo-archive.ts'
+import { demoArchive, demoArchiveBounds } from '../src/api/adapters/demo-archive.ts'
 import { RecorderError } from '../src/api/recorder-error.ts'
 import { demoChannelResponse } from '../src/core/channels/demo.ts'
 
@@ -16,7 +16,7 @@ function demoRoutes(base: string): Connect.NextHandleFunction {
       res.end()
       return
     }
-    if (path !== 'json' && !path.startsWith('archive+choose_')) return next()
+    if (path !== 'json' && path !== 'archive+all' && !path.startsWith('archive+choose_')) return next()
     if (method !== 'GET') {
       res.writeHead(405, { Allow: 'GET' })
       res.end()
@@ -37,9 +37,10 @@ function demoRoutes(base: string): Connect.NextHandleFunction {
     res.once('close', () => controller.abort())
     try {
       const period = /^archive\+choose_([^_]+)_([^_]+)$/.exec(decodeURIComponent(path))
-      if (!period) throw new RecorderError('invalidPeriod')
       const now = Date.now()
-      const archive = demoArchive(period[1], period[2], now)
+      if (!period && path !== 'archive+all') throw new RecorderError('invalidPeriod')
+      const { from, to } = period ? { from: period[1], to: period[2] } : demoArchiveBounds(now)
+      const archive = demoArchive(from, to, now)
       if (archive.start >= now) {
         res.writeHead(404)
         res.end()
@@ -74,6 +75,18 @@ function demoRoutes(base: string): Connect.NextHandleFunction {
 export function demoRecorderHttp(): Plugin {
   return {
     name: 'lpz-demo-recorder',
+    transformIndexHtml(html, context) {
+      if (!context.server) return html
+      const filename = context.filename.replaceAll('\\', '/')
+      const { from, to } = demoArchiveBounds()
+      if (filename.endsWith('/demo/index.html')) {
+        return html.replace('id="recorder-clock"></b>', `id="recorder-clock">${to.replace('T', ' ')}</b>`)
+      }
+      if (filename.endsWith('/demo/archive/index.html')) {
+        return html.replace('id="meeting-time1"', `id="meeting-time1" value="${from}"`)
+          .replace('id="meeting-time2"', `id="meeting-time2" value="${to}"`)
+      }
+    },
     configureServer(server) {
       server.middlewares.use(demoRoutes(server.config.base))
     },

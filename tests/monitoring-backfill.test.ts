@@ -44,7 +44,7 @@ const channels = [
   { number: '1', name: 'Flow', unit: 'L', value: '4' },
   { number: '2', name: 'Other', unit: 'L', value: '5' },
 ]
-function archive(range: TimeRange, numbers = ['1']): LprArchive {
+function archive(range: TimeRange, numbers = ['1', '2']): LprArchive {
   const blocks: LprBlock[] = channels.filter(channel => numbers.includes(channel.number)).map(channel => ({
     offset: 0, previousOffset: 0, nextOffset: 0, channelId: Number(channel.number),
     channelName: channel.name, unit: channel.unit,
@@ -112,7 +112,7 @@ describe('monitoring backfill lifecycle', () => {
     await nextTick()
     await vi.advanceTimersByTimeAsync(1)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(2)
-    expect(state.monitoringStatus.value).toContain(messages.uk.backfill.pending)
+    expect(state.monitoringStatus.value).toContain(messages.uk.backfill.done)
     state.saveCollapsedChannels('one', ['2'])
     await nextTick()
     await vi.advanceTimersByTimeAsync(25_000)

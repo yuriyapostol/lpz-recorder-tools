@@ -152,7 +152,9 @@ const chartProfile = computed(() => {
 })
 const backfillChannels = computed(() => {
   const collapsed = new Set(chartProfile.value?.collapsedChannels)
-  return snapshot.value?.channels.filter(channel => !collapsed.has(channel.number || channel.name)) ?? []
+  const archiveChannels = suggestedChannels.value && new Set(suggestedChannels.value)
+  return snapshot.value?.channels.filter(channel => !collapsed.has(channel.number || channel.name) &&
+    (!archiveChannels || archiveChannels.has(channel.number))) ?? []
 })
 watch(() => JSON.stringify(backfillChannels.value.map(liveChannelKey)), () => {
   // Keep downloaded readings, but obsolete jobs/results must not survive a channel change.
@@ -253,9 +255,14 @@ function resetBackfill() {
 function planBackfill() {
   const latest = snapshot.value?.receivedAt.getTime()
   if (latest === undefined) return
-  for (const range of liveHistory.interruptions(latest - periodSeconds.value * 1000)) {
-    for (const missing of liveHistory.missingArchive(range, backfillChannels.value)) backfill.add(missing.start, missing.end)
+  const visible = { start: latest - periodSeconds.value * 1000, end: latest }
+  let start = Infinity
+  let end = -Infinity
+  for (const missing of liveHistory.missingArchive(visible, backfillChannels.value)) {
+    start = Math.min(start, missing.start)
+    end = Math.max(end, missing.end)
   }
+  if (start < end) backfill.add(start, end)
 }
 
 function scheduleBackfill() {

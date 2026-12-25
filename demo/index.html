@@ -6,7 +6,14 @@
     <title>Демонстраційний реєстратор · LPZ Recorder Tools</title>
   </head>
   <body>
-    <div id="demo-recorder" data-page="status"><h1>Демонстраційний реєстратор</h1></div>
-    <script type="module" src="/src/demo-recorder.ts"></script>
+    <main>
+      <h1>Демонстраційний реєстратор</h1>
+      <p class="clock"><b id="recorder-clock"></b></p>
+      <table id="table_channels">
+        <tr><th scope="col">№</th><th scope="col">Канал</th><th scope="col">Значення</th><th scope="col">Одиниці</th></tr>
+      </table>
+      <p><input id="button" type="button" value="Копіювання архіву"></p>
+    </main>
+    <script type="module" src="/src/demo-status.ts"></script>
   </body>
 </html>

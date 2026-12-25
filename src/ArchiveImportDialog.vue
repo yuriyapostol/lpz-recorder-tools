@@ -58,6 +58,14 @@ function submit() {
   if (address) emit('submit', address, range.value.from, range.value.to, receiveMode.value === 'disk')
 }
 
+function fillPreviousDay() {
+  const now = new Date()
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1))
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  range.value.from = start.toISOString().slice(0, 19)
+  range.value.to = end.toISOString().slice(0, 19)
+}
+
 defineExpose({ showModal, close, open })
 </script>
 
@@ -69,7 +77,10 @@ defineExpose({ showModal, close, open })
       <RecorderInput id="archive-recorder" ref="recorderInput" :value="selectedRecorder" :options="recorders"
         :disabled="busy" @change="selectedRecorder = $event" />
     </div>
-    <p class="archive-clock-note">{{ t(isDemo ? 'archive.demoClock' : 'archive.sameClock') }}</p>
+    <p class="archive-clock-note">{{ t(isDemo ? 'archive.demoClock' : 'archive.sameClock') }}
+      <span> {{ t('archive.examplePrefix') }} </span><button type="button" class="archive-period-example" :disabled="busy"
+        @click="fillPreviousDay">{{ t('archive.previousDayExample') }}</button>
+    </p>
     <DateTimeInput v-model="range.from" :label="t('archive.from')" :disabled="busy" />
     <DateTimeInput v-model="range.to" :label="t('archive.to')" :disabled="busy" />
     <Select v-if="canSaveToDisk" v-model="receiveMode" :label="t('archive.receiveMode')" :disabled="busy">
@@ -80,3 +91,20 @@ defineExpose({ showModal, close, open })
     <p v-if="error" role="alert">{{ error }}</p>
   </Dialog>
 </template>
+
+<style scoped>
+.archive-period-example {
+  padding: 0;
+  border: 0;
+  color: var(--link-color, LinkText);
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+
+.archive-period-example:disabled {
+  cursor: default;
+  opacity: .6;
+}
+</style>

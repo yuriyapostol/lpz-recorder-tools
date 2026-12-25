@@ -17,26 +17,21 @@ function block(start: number, end: number, channelId = 256, name = 'Flow'): LprB
 }
 
 describe('archive backfill intervals', () => {
-  it('prioritizes recent work, excludes known ranges and retries canceled or failed jobs', () => {
+  it('requests one range, prioritizes recent work and retries canceled or failed jobs', () => {
     const queue = createBackfillQueue()
     queue.add(0, 600_000)
     const recent = queue.next(0, 0)!
-    expect(recent).toMatchObject({ start: 300_000, end: 600_000 })
+    expect(recent).toMatchObject({ start: 0, end: 600_000 })
     queue.begin(recent)
     queue.add(50_000, 599_000)
     queue.finish(recent, 'canceled', 0)
     expect(queue.next(0, 0)).toBe(recent)
     queue.finish(recent, 'error', 100)
-    const older = queue.next(0, 100)!
-    expect(older).toMatchObject({ start: 0, end: 300_000 })
-    queue.finish(older, 'empty', 100)
     expect(queue.nextDue(0)).toBe(20_100)
     queue.finish(recent, 'error', 20_100)
-    queue.finish(older, 'empty', 20_100)
     expect(queue.nextDue(0)).toBe(80_100)
     queue.finish(recent, 'error', 80_100)
-    queue.finish(older, 'empty', 80_100)
-    expect(queue.summary(0)).toEqual({ loading: false, pending: false, received: false, unavailable: 2 })
+    expect(queue.summary(0)).toEqual({ loading: false, pending: false, received: false, unavailable: 1 })
     queue.add(200_000, 600_000)
     expect(queue.next(0, 100_000)).toBeUndefined()
   })

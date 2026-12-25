@@ -8,6 +8,13 @@ const payloadOffset = 156
 const samplesPerBlock = (blockSize - payloadOffset) / 4
 const encoder = new TextEncoder()
 
+export function demoArchiveBounds(now = Date.now()) {
+  return {
+    from: new Date(now - 60 * 60_000).toISOString().slice(0, 19),
+    to: new Date(now).toISOString().slice(0, 19),
+  }
+}
+
 // Synthetic LPZP subset for the application's reader. All unobserved fields stay zero.
 export function demoArchive(from: string, to: string, copiedAt = Date.now()) {
   const { start, end, name } = archivePeriod(from, to)

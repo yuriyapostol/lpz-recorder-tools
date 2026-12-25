@@ -3,7 +3,6 @@ import { readLprHeader, type LprArchive } from '../../parsers/lpr'
 import type { LiveChannel } from './live-channel'
 import type { KnownPlotScale, PlotPoint, TimeRange } from './plot'
 
-export const backfillChunkMs = 5 * 60_000
 const retryDelays = [20_000, 60_000]
 
 interface Job extends TimeRange {
@@ -27,20 +26,13 @@ export function createBackfillQueue() {
     start = Math.ceil(start / 1000) * 1000
     end = Math.floor(end / 1000) * 1000
     if (start >= end) return
-    function addChunks(from: number, to: number) {
-      while (to > from) {
-        const start = Math.max(from, to - backfillChunkMs)
-        jobs.push({ start, end: to, status: 'pending', failures: 0, retryAt: 0 })
-        to = start
-      }
-    }
     for (const job of [...jobs]) {
       if (job.end <= start) continue
       if (job.start >= end) break
-      addChunks(start, job.start)
+      if (start < job.start) jobs.push({ start, end: job.start, status: 'pending', failures: 0, retryAt: 0 })
       start = Math.max(start, job.end)
     }
-    addChunks(start, end)
+    if (start < end) jobs.push({ start, end, status: 'pending', failures: 0, retryAt: 0 })
     jobs.sort((a, b) => a.start - b.start)
   }
 
