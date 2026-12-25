@@ -26,6 +26,7 @@ header, section .row {
 
 header {
   border-bottom: 1px solid var(--line);
+  border-image: linear-gradient(var(--line), var(--line)) 1 / 0 0 2px / 0 100vmax;
 }
 
 h1, h2, p { margin: 0; }
@@ -89,7 +90,7 @@ select {
   align-items: center;
 }
 .header-left { gap: .25rem .65rem; }
-.header-divider { color: color-mix(in srgb, CanvasText 55%, Canvas); }
+.header-divider { visibility: hidden; }
 .header-switch { gap: .65rem; font-size: .875rem; }
 .header-switch a { color: LinkText; text-underline-offset: .18em; }
 .header-switch [aria-current] { font-weight: 700; }
@@ -157,7 +158,7 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
   gap: .375rem 1rem;
   min-width: 0;
   padding: .75rem 1rem;
-  border: 1px solid var(--line);
+  border: 2px solid var(--line);
   border-radius: .5rem;
 }
 @media (prefers-color-scheme: dark) {
