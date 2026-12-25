@@ -12,7 +12,7 @@ import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { createFetchJson } from './api/transports/fetch-json'
-import { archivedReadings, archiveClockTime, createBackfillQueue } from './core/channels/archive-backfill'
+import { archivedReadings, archiveClockTime, createBackfillQueue, liveChannelKey } from './core/channels/archive-backfill'
 import type { BackfillCoverage } from './core/channels/archive-backfill'
 import { defaultPeriodSeconds, secondsPerDay } from './core/channels/duration'
 import { createLiveHistory } from './core/channels/live-history'
@@ -69,6 +69,7 @@ let backfill = createBackfillQueue()
 let backfillTimer: ReturnType<typeof setTimeout> | undefined
 let backfillDue = Infinity
 let backfillRequest: AbortController | undefined
+let activeBackfillRange: { start: number; end: number } | undefined
 let nextBackfillAt = 0
 let backfillFailures = 0
 let backfillReady = false
@@ -125,9 +126,9 @@ const periodSeconds = computed(() => selectedProfile.value?.periodSeconds ?? def
 const backfillMessage = computed(() => {
   const { loading, pending, received, unavailable } = backfillStatus.value
   if (loading) return 'backfill.loading'
-  if (clockUnavailable.value) return received ? 'backfill.partial' : 'backfill.incomplete'
+  if (clockUnavailable.value) return backfillFinishedRecently.value ? (received ? 'backfill.partial' : 'backfill.incomplete') : undefined
   if (pending) return 'backfill.pending'
-  if (unavailable) return received ? 'backfill.partial' : 'backfill.incomplete'
+  if (unavailable && backfillFinishedRecently.value) return received ? 'backfill.partial' : 'backfill.incomplete'
   if (received && backfillFinishedRecently.value) return 'backfill.done'
 })
 const monitoringStatus = computed(() => {
@@ -148,6 +149,21 @@ const chartProfile = computed(() => {
   const collapsedChannels = [...new Set(history.value.options.map(entry => entry.channel.number))]
     .filter(number => !shown.has(number))
   return { ...profile, collapsedChannels }
+})
+const backfillChannels = computed(() => {
+  const collapsed = new Set(chartProfile.value?.collapsedChannels)
+  return snapshot.value?.channels.filter(channel => !collapsed.has(channel.number || channel.name)) ?? []
+})
+watch(() => JSON.stringify(backfillChannels.value.map(liveChannelKey)), () => {
+  // Keep downloaded readings, but obsolete jobs/results must not survive a channel change.
+  clearBackfillNotice()
+  backfillRequest?.abort()
+  backfill = createBackfillQueue()
+  backfillFailures = 0
+  nextBackfillAt = 0
+  clockUnavailable.value = false
+  planBackfill()
+  scheduleBackfill()
 })
 const refreshIntervalSeconds = computed(() => selectedProfile.value?.refreshIntervalSeconds ?? liveIntervalSeconds)
 const polling = createLivePolling(readCurrent, () => visible.value, () => refreshIntervalSeconds.value)
@@ -238,7 +254,7 @@ function planBackfill() {
   const latest = snapshot.value?.receivedAt.getTime()
   if (latest === undefined) return
   for (const range of liveHistory.interruptions(latest - periodSeconds.value * 1000)) {
-    backfill.add(range.start, range.end)
+    for (const missing of liveHistory.missingArchive(range, backfillChannels.value)) backfill.add(missing.start, missing.end)
   }
 }
 
@@ -246,8 +262,11 @@ function scheduleBackfill() {
   const latest = snapshot.value?.receivedAt.getTime()
   if (latest === undefined) return
   const from = latest - periodSeconds.value * 1000
+  backfill.prune(from)
+  const activeRange = activeBackfillRange
+  if (activeRange && (activeRange.end <= from || !backfillChannels.value.length)) backfillRequest?.abort()
   backfillStatus.value = backfill.summary(from)
-  if (!backfillReady || backfillRequest || clockUnavailable.value) return
+  if (!backfillChannels.value.length || !backfillReady || backfillRequest || clockUnavailable.value) return
   const due = Math.max(backfill.nextDue(from), nextBackfillAt)
   if (due === backfillDue) return
   clearTimeout(backfillTimer)
@@ -271,14 +290,18 @@ async function readBackfill() {
   if (now - latestTime > refreshIntervalSeconds.value * 1000 + 2000) return
   const from = latestTime - periodSeconds.value * 1000
   const queue = backfill
+  const requestedChannels = [...backfillChannels.value]
+  if (!requestedChannels.length) return
   const range = queue.next(from, now)
   if (!range) return
   clearBackfillNotice()
   const controller = new AbortController()
   const { signal } = controller
   backfillRequest = controller
+  activeBackfillRange = range
   queue.begin(range)
   scheduleBackfill()
+  let remainingBackfill: { start: number; end: number }[] | undefined
   let result: BackfillCoverage | 'error' | 'canceled' | 'clock' = 'error'
   try {
     const demoMode = isDemo.value
@@ -306,19 +329,24 @@ async function readBackfill() {
       archive = response.archive
     }
     signal.throwIfAborted()
+    if (queue !== backfill || !queue.contains(range)) { result = 'canceled'; return }
     const latest = snapshot.value ?? current
-    const readings = archivedReadings(archive, latest.channels, range, offset)
+    const visibleRange = { start: Math.max(range.start, latest.receivedAt.getTime() - periodSeconds.value * 1000), end: range.end }
+    if (visibleRange.start >= visibleRange.end) { result = 'canceled'; return }
+    const readings = archivedReadings(archive, latest.channels, visibleRange, offset, requestedChannels)
     rememberChannelScales(origin, readings.scales)
     liveHistory.addArchive(readings.points, latest.receivedAt.getTime() - secondsPerDay * 1000)
     history.value = liveHistory.view()
     suggestedChannels.value ??= readings.suggestedChannels
-    result = readings.coverage
+    const missing = liveHistory.missingArchive(visibleRange, requestedChannels)
+    result = missing.length ? readings.coverage === 'empty' ? 'empty' : 'partial' : 'filled'
+    remainingBackfill = missing
   } catch {
     if (signal.aborted) result = 'canceled'
     else if (!isDemo.value) recorderClock = undefined
   } finally {
     const finishedAt = Date.now()
-    queue.finish(range, result === 'clock' ? 'canceled' : result, finishedAt)
+    queue.finish(range, result === 'clock' ? 'canceled' : result, finishedAt, remainingBackfill)
     if (queue === backfill) {
       if (result === 'error' || result === 'clock') backfillFailures += 1
       else if (result !== 'canceled') backfillFailures = 0
@@ -327,10 +355,11 @@ async function readBackfill() {
       nextBackfillAt = finishedAt + delay
     }
     backfillRequest = undefined
+    activeBackfillRange = undefined
     scheduleBackfill()
     const { loading, pending, received, unavailable } = backfillStatus.value
-    if (queue === backfill && result === 'filled' && backfillReady && received &&
-      !loading && !pending && !unavailable && !clockUnavailable.value) {
+    if (queue === backfill && result !== 'canceled' && backfillReady &&
+      !loading && (!pending || clockUnavailable.value) && (received || unavailable || clockUnavailable.value)) {
       backfillFinishedRecently.value = true
       backfillNoticeTimer = setTimeout(clearBackfillNotice, backfillNoticeMs)
     }
@@ -472,9 +501,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       backfillFailures = 0
       nextBackfillAt = 0
     }
-    const windowStart = time - periodSeconds.value * 1000
-    if (previous === undefined || time < previous) backfill.add(windowStart, time)
-    else if (interrupted) backfill.add(Math.max(windowStart, previous + 1), time)
+    if (previous === undefined || time < previous || interrupted) planBackfill()
     const keepFrom = time - secondsPerDay * 1000
     backfill.prune(keepFrom)
     liveHistory.pruneArchive(keepFrom)
@@ -553,3 +580,4 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       @collapse="saveCollapsedChannels" />
   </main>
 </template>
+

@@ -32,8 +32,10 @@ describe('archive backfill intervals', () => {
     queue.finish(older, 'empty', 100)
     expect(queue.nextDue(0)).toBe(20_100)
     queue.finish(recent, 'error', 20_100)
+    queue.finish(older, 'empty', 20_100)
     expect(queue.nextDue(0)).toBe(80_100)
     queue.finish(recent, 'error', 80_100)
+    queue.finish(older, 'empty', 80_100)
     expect(queue.summary(0)).toEqual({ loading: false, pending: false, received: false, unavailable: 2 })
     queue.add(200_000, 600_000)
     expect(queue.next(0, 100_000)).toBeUndefined()
@@ -55,6 +57,69 @@ describe('archive backfill intervals', () => {
     const unmatched = archivedReadings(ambiguous, [channel], { start: 0, end: 3000 }, 7234)
     expect(unmatched.suggestedChannels).toBeUndefined()
     expect(unmatched.scales.size).toBe(0)
+  })
+
+  it('ignores hidden channels and their invalid data while retaining ambiguity protection', () => {
+    const visible = block(0, 3000)
+    const hidden = { ...block(0, 3000, 257, 'Other'), readRawWord: () => { throw new Error('Hidden data must not be decoded') } }
+    const archive = { dataOffset: 0, chains: [[visible], [hidden]], blocks: [visible, hidden] }
+    const result = archivedReadings(archive, [channel, other], { start: 0, end: 3000 }, 0, [channel])
+    expect(result.coverage).toBe('filled')
+    expect([...result.points.keys()]).toEqual([JSON.stringify(['3', 'Flow', 'L'])])
+    const missing = archivedReadings(archive, [channel, other], { start: 0, end: 3000 }, 0, [
+      { number: '5', name: 'Missing', unit: 'L', value: '0' },
+    ])
+    expect(missing.coverage).toBe('empty')
+  })
+
+  it.each(['partial', 'empty'] as const)('retries %s responses and clears obsolete gaps inside a surviving job', result => {
+    const queue = createBackfillQueue()
+    queue.add(0, 300_000)
+    const job = queue.next(0, 0)!
+    queue.begin(job)
+    queue.finish(job, result, 0, [{ start: 0, end: 10_000 }])
+    expect(queue.summary(0)).toMatchObject({ pending: true, unavailable: 0 })
+    expect(queue.next(0, 19_999)).toBeUndefined()
+    expect(queue.next(0, 20_000)).toBe(job)
+    queue.finish(job, result, 20_000, [{ start: 0, end: 10_000 }])
+    expect(queue.next(0, 79_999)).toBeUndefined()
+    queue.finish(job, result, 80_000, [{ start: 0, end: 10_000 }])
+    expect(queue.summary(0)).toMatchObject({ pending: false, unavailable: 1 })
+    queue.prune(10_001)
+    expect(queue.summary(10_001)).toMatchObject({ pending: false, unavailable: 0 })
+    expect(job.start).toBe(11_000)
+  })
+
+  it('drops expired active jobs and clips future requests to the visible window', () => {
+    const queue = createBackfillQueue()
+    queue.add(0, 600_000)
+    const recent = queue.next(0, 0)!
+    queue.prune(350_001)
+    expect(recent.start).toBe(351_000)
+    queue.begin(recent)
+    queue.prune(600_000)
+    expect(queue.contains(recent)).toBe(false)
+    queue.finish(recent, 'partial', 0)
+    expect(queue.summary(600_000)).toEqual({ loading: false, pending: false, received: false, unavailable: 0 })
+    expect(queue.nextDue(600_000)).toBe(Infinity)
+  })
+
+  it('merges retry responses without duplicate timestamps and plans only missing expanded channels', () => {
+    const history = createLiveHistory()
+    history.append(10_000, [channel, other], true)
+    function add(start: number, end: number) {
+      const segment = block(start, end)
+      const archive = { dataOffset: 0, chains: [[segment]], blocks: [segment] }
+      history.addArchive(archivedReadings(archive, [channel, other], { start, end }, 0, [channel]).points, 0)
+    }
+    add(0, 4000)
+    add(2000, 8000)
+    add(1000, 3000)
+    expect(history.missingArchive({ start: 0, end: 10_000 }, [channel])).toEqual([{ start: 8000, end: 10_000 }])
+    expect(history.missingArchive({ start: 0, end: 10_000 }, [channel, other])).toEqual([{ start: 0, end: 10_000 }])
+    expect(history.missingArchive({ start: 0, end: 10_000 }, [])).toEqual([])
+    const view = history.view()
+    expect(view.points(view.options[0]).map(point => point.time)).toEqual([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 10_000])
   })
 
   it('reads recorder metadata and rejects a stale or slow clock observation', () => {
@@ -108,3 +173,4 @@ describe('archive backfill intervals', () => {
     expect(csv).toContain(',"3","Flow","L",4,1,1970-01-01T00:00:00.000Z')
   })
 })
+

@@ -1,7 +1,7 @@
 import { secondsPerDay } from './duration'
-import { liveChannelKey, type ArchivedReading } from './archive-backfill'
+import { liveChannelKey, missingArchiveRanges, type ArchivedReading } from './archive-backfill'
 import type { LiveChannel } from './live-channel'
-import { parseLiveValue, type PlotPoint, type PlotPoints } from './plot'
+import { parseLiveValue, type PlotPoint, type PlotPoints, type TimeRange } from './plot'
 
 export const historyLimit = secondsPerDay + 1
 
@@ -75,8 +75,28 @@ export function createLiveHistory() {
   function addArchive(points: Map<string, ArchivedReading[]>, keepFrom: number) {
     for (const [key, readings] of points) {
       const segments = archive.get(key) ?? []
-      segments.push(readings)
-      segments.sort((a, b) => a[0].time - b[0].time)
+      // Retry responses replace overlapping intervals; retain earlier data outside the response.
+      const previous = segments.flat()
+      const merged: ArchivedReading[] = []
+      let index = 0
+      let current = previous[index]
+      for (const point of readings) {
+        while (current && current.coverageEnd <= point.time) {
+          merged.push(current)
+          current = previous[++index]
+        }
+        if (current && current.time < point.time) merged.push({ ...current, coverageEnd: point.time })
+        while (current && current.coverageEnd <= point.coverageEnd) current = previous[++index]
+        if (current && current.time < point.coverageEnd) current = { ...current, time: point.coverageEnd }
+        merged.push(point)
+      }
+      if (current) merged.push(current, ...previous.slice(index + 1))
+      segments.length = 0
+      for (const point of merged) {
+        const tail = segments.at(-1)
+        if (tail && tail.at(-1)!.coverageEnd >= point.time) tail.push(point)
+        else segments.push([point])
+      }
       archive.set(key, segments)
     }
     pruneArchive(keepFrom)
@@ -169,7 +189,12 @@ export function createLiveHistory() {
     return gaps
   }
 
-  return { append, view, addArchive, pruneArchive, interruptions, clearArchive: () => archive.clear() }
+  function missingArchive(range: TimeRange, channels: readonly LiveChannel[]) {
+    return missingArchiveRanges(new Map([...archive].map(([key, segments]) => [key, segments.flat()])),
+      channels.map(liveChannelKey), range)
+  }
+
+  return { append, view, addArchive, pruneArchive, interruptions, missingArchive, clearArchive: () => archive.clear() }
 }
 
 function lowerBound(length: number, matches: (index: number) => boolean) {
@@ -182,3 +207,4 @@ function lowerBound(length: number, matches: (index: number) => boolean) {
   }
   return low
 }
+
