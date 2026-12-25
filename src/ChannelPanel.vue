@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, useId } from 'vue'
-import DisclosureIcon from './DisclosureIcon.vue'
+import MaterialIcon from './MaterialIcon.vue'
 import { useI18n } from 'vue-i18n'
 
 const props = defineProps<{
@@ -36,7 +36,7 @@ function toggle() {
   <article class="channel-panel">
     <h3>
       <button type="button" class="channel-toggle" :aria-expanded="!collapsed" :aria-controls="id" @click="toggle">
-        <DisclosureIcon />
+        <MaterialIcon name="expand_more" />
         <span>{{ name || t('name') }} <small v-if="numberLabel" class="plot-reading-label channel-number">{{ numberLabel }}</small></span>
       </button>
     </h3>

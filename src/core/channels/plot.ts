@@ -112,6 +112,32 @@ export interface TimeRange {
   end: number
 }
 
+const timeGridSteps = [
+  1, 2, 5, 10, 15, 30, // seconds
+  60, 120, 300, 600, 900, 1800, // minutes
+  3600, 7200, 10800, 14400, 21600, 28800, 43200, 86400, // hours
+  172800, 432000, 864000, 1728000, 4320000, 8640000, // days
+].map(seconds => seconds * 1000)
+const dayMs = 86_400_000
+
+export function plotGridTimes({ start, end }: TimeRange, width: number, localClock = false) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return []
+  const offset = (time: number) => localClock ? new Date(time).getTimezoneOffset() * 60_000 : 0
+  const target = Math.max(1, Math.min(5, Math.floor(width / 110)))
+  const idealStep = (end - start) / target
+  const step = timeGridSteps.find(step => step >= idealStep) ?? dayMs * 10 ** Math.ceil(Math.log10(idealStep / dayMs))
+  const ticks: number[] = []
+  for (let base = Math.floor(start / step) * step; base < end; base += step) {
+    // Check both offsets when a step spans a change of the local clock.
+    const offsets = new Set([offset(Math.max(base, start)), offset(Math.min(base + step - 1, end))])
+    for (const zoneOffset of offsets) {
+      const time = base + ((zoneOffset % step) + step) % step
+      if (time > start && time < end && offset(time) === zoneOffset) ticks.push(time)
+    }
+  }
+  return ticks.sort((a, b) => a - b)
+}
+
 export function orderedRange(a: number, b: number): TimeRange {
   return { start: Math.min(a, b), end: Math.max(a, b) }
 }

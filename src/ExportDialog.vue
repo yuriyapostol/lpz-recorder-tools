@@ -2,6 +2,7 @@
 import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from './Dialog.vue'
+import MaterialIcon from './MaterialIcon.vue'
 import Select from './Select.vue'
 import { downloadBlob } from './exporters/download'
 import type { TimeRange } from './core/channels/plot'
@@ -49,10 +50,7 @@ function save() {
 
 <template>
   <button type="button" class="export-action" :aria-label="actionLabel" :title="actionLabel" @click="show">
-    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
-    </svg>
+    <MaterialIcon name="download" />
   </button>
   <Dialog ref="dialog" :title="t('export.open')" :submit-label="t('export.download')" :disabled="!isAvailable" @submit="save">
     <template #subtitle>

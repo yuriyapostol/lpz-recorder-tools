@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formatArchiveSeconds, formatArchiveTime } from '../src/core/archives/archive-time'
-import { mergePlotScales, orderedRange, plotExtrema, plotGridValues, plotScale } from '../src/core/channels/plot'
-import { layoutMarkerLabels } from '../src/core/channels/plot-marker-labels'
+import { mergePlotScales, orderedRange, plotExtrema, plotGridTimes, plotGridValues, plotScale } from '../src/core/channels/plot'
+import { centeredPlotLabel, layoutMarkerLabels, layoutPlotTimeLabels, layoutPointerLabel } from '../src/core/channels/plot-marker-labels'
 
 describe('channel statistics', () => {
   it('includes both selection endpoints in either drag direction, ignoring gaps and retaining first ties', () => {
@@ -54,17 +54,112 @@ it('uses whole grid values when they fit and rounded decimals for tight scales',
   expect(plotGridValues({ minimum: 0.101, maximum: 0.103 })).toEqual([0.101, 0.1015, 0.102, 0.1025, 0.103])
 })
 
-it('keeps marker times within the plot at full width and gives the first time priority', () => {
+it('aligns time grid lines to round times and uses fewer lines on narrow plots', () => {
+  const range = { start: Date.UTC(2026, 11, 24, 23, 53), end: Date.UTC(2026, 11, 25, 0, 8) }
+  const midnight = Date.UTC(2026, 11, 25)
+  expect(plotGridTimes(range, 680)).toEqual([midnight - 300_000, midnight, midnight + 300_000])
+  expect(plotGridTimes(range, 250)).toEqual([midnight])
+  expect(plotGridTimes({ start: 0, end: 3000 }, 680)).toEqual([1000, 2000])
+  expect(plotGridTimes({ start: 0, end: 0 }, 680)).toEqual([])
+})
+
+it('uses browser-local clock boundaries for monitoring grid lines', () => {
+  const atHour = (hour: number) => new Date(2026, 11, 25, hour, 0).getTime()
+  const range = { start: atHour(4) + 300_000, end: atHour(8) + 300_000 }
+  expect(plotGridTimes(range, 680, true)).toEqual([5, 6, 7, 8].map(atHour))
+})
+
+it('keeps each side label next to its own marker and avoids collisions', () => {
   const bounds = { left: 0, right: 160 }
   expect(layoutMarkerLabels([{ center: 79, width: 70 }, { center: 93, width: 60 }], bounds)).toEqual([
     undefined, undefined,
   ])
-  const [hover, minimum, maximum] = layoutMarkerLabels([
-    { center: 94, width: 47 }, { center: 83, width: 47 }, { center: 168, width: 47 },
-  ], { left: 20, right: 180 })
-  expect(hover).toEqual({ left: 106.5, right: 153.5 })
-  expect(minimum).toEqual({ left: 23.5, right: 70.5 })
-  expect(maximum).toBeUndefined()
+  expect(layoutMarkerLabels([{ center: 70, width: 47 }, { center: 94, width: 47 }], bounds)).toEqual([
+    { left: 10.5, right: 57.5 }, { left: 106.5, right: 153.5 },
+  ])
+})
+
+it('keeps the cursor caption on the marker row whenever either side is clear', () => {
+  const bounds = { left: 0, right: 320 }
+  const markers = [{ center: 145, width: 47 }, { center: 169, width: 47 }]
+  const labels = layoutMarkerLabels(markers, bounds)
+  expect(layoutPointerLabel({ center: 73, width: 47 }, bounds, markers, labels)).toEqual({ left: 13.5, right: 60.5 })
+  expect(layoutPointerLabel({ center: 157, width: 47 }, bounds, markers, labels)).toBeUndefined()
+  expect(layoutPointerLabel({ center: 245, width: 47 }, bounds, markers, labels)).toEqual({ left: 257.5, right: 304.5 })
+})
+
+it('centers a label over its anchor and shifts it inside the plot at either edge', () => {
+  const bounds = { left: 20, right: 180 }
+  expect(centeredPlotLabel(100, 60, bounds)).toEqual({ left: 70, right: 130 })
+  expect(centeredPlotLabel(32, 60, bounds)).toEqual({ left: 20, right: 80 })
+  expect(centeredPlotLabel(168, 60, bounds)).toEqual({ left: 120, right: 180 })
+  expect(centeredPlotLabel(168, 200, bounds)).toEqual(bounds)
+})
+
+describe('dates on the plot time axis', () => {
+  const bounds = { left: 0, right: 800 }
+  const measure = (text: string) => text.length * 6
+  const tick = (time: number, date: string, timeText: string, center: number) =>
+    ({ time, date, timeText, dateTimeText: `${date} ${timeText}`, center })
+
+  it('fits the first dated caption and the last caption inside the plot edges', () => {
+    const ticks = [tick(0, '24.12.2026', '12:00', 55), tick(1, '24.12.2026', '12:15', 397)]
+    expect(layoutPlotTimeLabels(ticks, { left: 52, right: 400 }, measure).ticks).toEqual([
+      { text: '24.12.2026 12:00', left: 52, right: 148 },
+      { text: '12:15', left: 370, right: 400 },
+    ])
+    expect(layoutPlotTimeLabels(ticks.slice(0, 1), { left: 52, right: 110 }, measure).ticks).toEqual([
+      { text: '24.12.2026 12:00', left: 52, right: 110 },
+    ])
+  })
+
+  it('shows dates on both sides of midnight and avoids repeating the first date', () => {
+    const ticks = [
+      tick(0, '24.12.2026', '23:30', 100),
+      tick(1, '24.12.2026', '23:45', 300),
+      tick(2, '25.12.2026', '00:00', 500),
+      tick(3, '25.12.2026', '00:15', 700),
+    ]
+    expect(layoutPlotTimeLabels(ticks, bounds, measure).ticks.map(tick => tick.text)).toEqual([
+      '23:30', '24.12.2026 23:45', '25.12.2026 00:00', '00:15',
+    ])
+  })
+
+  it('uses selection edges as the timestamps on either side of a date change', () => {
+    const ticks = [tick(0, '24.12.2026', '23:45', 100), tick(3, '25.12.2026', '00:15', 700)]
+    const selection = {
+      start: tick(1, '24.12.2026', '23:59', 400), end: tick(2, '25.12.2026', '00:01', 400), center: 400,
+    }
+    const layout = layoutPlotTimeLabels(ticks, bounds, measure, selection)
+    expect(layout.selection?.text).toBe('24.12.2026 23:59 — 25.12.2026 00:01')
+    expect(layout.ticks.map(tick => tick.text)).toEqual(['23:45', '00:15'])
+    expect(layout.dates).toEqual(new Set(['24.12.2026', '25.12.2026']))
+  })
+
+  it('puts the date on the selection only if the earlier tick is hidden', () => {
+    const date = '24.12.2026'
+    const initialTick = tick(0, date, '12:00', 100)
+    const ticks = [initialTick, tick(3, date, '12:15', 700)]
+    const selection = {
+      start: tick(1, date, '12:05', 400), end: tick(2, date, '12:10', 400), center: 400,
+    }
+    const clear = layoutPlotTimeLabels(ticks, bounds, measure, selection)
+    expect(clear.selection?.text).toBe('12:05 — 12:10')
+    expect(clear.ticks.map(tick => tick.text)).toEqual(['24.12.2026 12:00', '12:15'])
+    const covered = layoutPlotTimeLabels(ticks, bounds, measure, { ...selection, center: initialTick.center })
+    expect(covered.selection?.text).toBe('24.12.2026 12:05 — 12:10')
+    expect(covered.ticks.map(tick => tick.text)).toEqual(['12:15'])
+  })
+
+  it('reports only dates that survive caption collisions', () => {
+    const ticks = [tick(0, '24.12.2026', '23:55', 150)]
+    const selection = {
+      start: tick(1, '25.12.2026', '00:01', 150), end: tick(2, '25.12.2026', '00:05', 150), center: 150,
+    }
+    const layout = layoutPlotTimeLabels(ticks, bounds, measure, selection)
+    expect(layout.ticks).toEqual([])
+    expect(layout.dates).toEqual(new Set(['25.12.2026']))
+  })
 })
 
 it('only replaces a cached channel scale with a newer observation', () => {

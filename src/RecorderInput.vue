@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import MaterialIcon from './MaterialIcon.vue'
 
 const props = defineProps<{
   id: string
@@ -71,9 +72,7 @@ defineExpose({ close })
       @keydown.up.prevent="move(-1)" @keydown.esc="escape" @keydown.enter="accept" />
     <button type="button" tabindex="-1" :aria-label="t('recorder')" :aria-expanded="expanded"
       :disabled="disabled || !options.length" @mousedown.prevent @click="toggle">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M7 10h10l-5 5z" />
-      </svg>
+      <MaterialIcon name="expand_more" />
     </button>
     <ul v-show="expanded" :id="id + '-options'" class="recorder-options" role="listbox" :aria-label="t('recorder')">
       <li v-for="(item, index) in options" :id="id + '-option-' + index" :key="item.id ?? item.origin" role="option"

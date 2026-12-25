@@ -4,3 +4,4 @@
 - [Local Network Access у Chrome](https://developer.chrome.com/blog/local-network-access).
 - [CORS у браузері](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS).
 - [GitHub Pages через GitHub Actions](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages).
+- [Іконки Material Symbols Outlined від Google](https://github.com/google/material-design-icons/tree/master/symbols) ([Apache License 2.0](../public/material-symbols-license.txt)).

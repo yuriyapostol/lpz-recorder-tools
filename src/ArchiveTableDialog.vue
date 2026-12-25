@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from './Dialog.vue'
+import MaterialIcon from './MaterialIcon.vue'
 import { formatArchiveSeconds } from './core/archives/archive-time'
 import type { indexLprChannel } from './core/archives/lpr-channel'
 
@@ -32,11 +33,7 @@ function show() {
 
 <template>
   <button type="button" class="table-action" :title="title" :aria-label="title" aria-haspopup="dialog" @click="show">
-    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M3 9h18M3 14.5h18M10 9v11" />
-    </svg>
+    <MaterialIcon name="table_chart" />
   </button>
   <Dialog ref="dialog" class="archive-table-dialog" :title="title" @cancel="open = false">
     <template v-if="open">

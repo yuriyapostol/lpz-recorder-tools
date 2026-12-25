@@ -2,9 +2,9 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { resetMarkers, usePlotMarkers } from './plot-markers'
-import { orderedRange, plotExtrema, plotGridValues, plotScale, reduceLivePoints,
+import { orderedRange, plotExtrema, plotGridTimes, plotGridValues, plotScale, reduceLivePoints,
   type PlotPoint, type PlotPoints, type PlotScale } from './core/channels/plot'
-import { layoutMarkerLabels, markerHalfWidth } from './core/channels/plot-marker-labels'
+import { centeredPlotLabel, layoutMarkerLabels, layoutPlotTimeLabels, layoutPointerLabel, markerHalfWidth } from './core/channels/plot-marker-labels'
 
 const props = defineProps<{
   points: PlotPoints
@@ -100,6 +100,16 @@ function formatTime(time: number, format: keyof typeof dateFormats.value = 'full
   const date = new Date(Math.round(time / 1000) * 1000)
   return Number.isFinite(date.getTime()) ? dateFormats.value[format].format(date) : '—'
 }
+function timeLabel(time: number) {
+  return {
+    time, date: formatTime(time, 'date'), timeText: formatTime(time, 'time'), dateTimeText: formatTime(time),
+  }
+}
+function formatTimeRange({ start, end }: { start: number; end: number }) {
+  const endFormat = formatTime(start, 'date') === formatTime(end, 'date') ? 'time' : 'full'
+  return `${formatTime(start)} — ${formatTime(end, endFormat)}`
+}
+const highlightLabel = computed(() => highlight.value ? formatTimeRange(highlight.value) : undefined)
 let observer: ResizeObserver | undefined
 
 function draw() {
@@ -126,24 +136,37 @@ function draw() {
   if (start === undefined || end === undefined) return
   const duration = Math.max(1, end - start)
   const x = (time: number) => left + (time - start) / duration * (right - left)
+  const timeGrid = plotGridTimes({ start, end }, right - left, !props.recorderClock)
 
   context.font = style.getPropertyValue('--plot-label-font').trim()
   context.textBaseline = 'middle'
-  const drawTimeBounds = () => {
-    if (highlight.value) return
-    context.fillStyle = ink
-    const labelWidth = (right - left - 10) / 2
+  const selection = highlight.value
+  const visibleSelection = selection && selection.end > start && selection.start < end
+    ? { left: x(Math.max(start, selection.start)), right: x(Math.min(end, selection.end)) } : undefined
+  const drawLabelsAndMarkers = () => {
+    const y = bottom + timeLabelOffset
+    const layout = layoutPlotTimeLabels(
+      timeGrid.map(time => ({ ...timeLabel(time), center: x(time) })),
+      { left, right },
+      text => context.measureText(text).width,
+      visibleSelection && selection ? {
+        start: timeLabel(selection.start), end: timeLabel(selection.end),
+        center: (visibleSelection.left + visibleSelection.right) / 2,
+      } : undefined,
+    )
     context.textAlign = 'left'
-    context.fillText(formatTime(start), left, bottom + timeLabelOffset, labelWidth)
-    context.textAlign = 'right'
-    context.fillText(formatTime(end), right, bottom + timeLabelOffset, labelWidth)
+    context.fillStyle = ink
+    const labels = layout.selection ? [layout.selection, ...layout.ticks] : layout.ticks
+    for (const { text, left, right } of labels) {
+      context.fillText(text, left, y, right - left)
+    }
+    drawMarkers(context, markerColors, paper, x, { left, right, top, bottom, start, end }, layout.dates)
   }
   context.textAlign = 'right'
   context.fillStyle = ink
 
-  if (highlight.value && highlight.value.end > start && highlight.value.start < end) {
-    const leftEdge = x(Math.max(start, highlight.value.start))
-    const rightEdge = x(Math.min(end, highlight.value.end))
+  if (visibleSelection) {
+    const { left: leftEdge, right: rightEdge } = visibleSelection
     context.save()
     context.fillStyle = '#ffdf00'
     context.globalAlpha = .34
@@ -154,15 +177,23 @@ function draw() {
     context.restore()
   }
 
+  context.strokeStyle = line
+  context.beginPath()
+  for (const time of timeGrid) {
+    const tick = x(time)
+    context.moveTo(tick, top)
+    context.lineTo(tick, bottom)
+  }
+  context.stroke()
+
   const range = valueScale.value
   if (!range) {
-    drawTimeBounds()
-    drawMarkers(context, markerColors, paper, x, { left, right, top, bottom, start, end })
+    drawLabelsAndMarkers()
     return
   }
   const { minimum, maximum } = range
   const y = (value: number) => bottom - (value - minimum) / (maximum - minimum) * (bottom - top)
-  context.strokeStyle = line
+  context.setLineDash([10, 5])
   for (const value of plotGridValues(range)) {
     context.beginPath()
     context.moveTo(left, y(value))
@@ -170,6 +201,7 @@ function draw() {
     context.stroke()
     context.fillText(gridNumbers.value.format(value), left - 6, y(value), left - 10)
   }
+  context.setLineDash([])
   context.save()
   context.beginPath()
   context.rect(left, 0, right - left, height)
@@ -177,61 +209,74 @@ function draw() {
   context.strokeStyle = '#005ac7'
   context.fillStyle = '#005ac7'
   context.lineWidth = 2.35
-  context.beginPath()
+  const connections = new Path2D()
+  const intervals = new Path2D()
   let previous: PlotPoint | undefined
   for (const point of drawnPoints.value) {
     if (point.value === null) {
       previous = undefined
       continue
     }
-    const continuous = previous && !overview.value && !point.breakBefore && previous.unit === point.unit &&
-      (previous.end === undefined || previous.end === point.time)
-    if (continuous) context.lineTo(x(point.time), y(point.value))
-    else context.moveTo(x(point.time), y(point.value))
-    context.lineTo(x(point.end ?? point.time), y(point.value))
+    const pointX = x(point.time), pointY = y(point.value)
+    if (previous?.value != null && !overview.value && !point.breakBefore && previous.unit === point.unit &&
+      (previous.end === undefined || previous.end === point.time)) {
+      connections.moveTo(x(previous.end ?? previous.time), y(previous.value))
+      connections.lineTo(pointX, pointY)
+    }
+    if (point.end !== undefined) {
+      intervals.moveTo(pointX, pointY)
+      intervals.lineTo(x(point.end), pointY)
+    }
     previous = point
   }
-  context.stroke()
+  context.globalAlpha = .45
+  context.stroke(connections)
+  context.globalAlpha = 1
+  context.stroke(intervals)
   for (const point of drawnPoints.value) {
     if ((!overview.value && point.end !== undefined) || point.value === null) continue
     context.fillRect(x(point.time) - 1, y(point.value) - 1, 2, 2)
   }
   context.restore()
-  drawTimeBounds()
-  drawMarkers(context, markerColors, paper, x, { left, right, top, bottom, start, end })
+  drawLabelsAndMarkers()
 }
 
 function drawMarkers(
   context: CanvasRenderingContext2D, colors: Record<MarkerKind, string>, paper: string, x: (time: number) => number,
   bounds: { left: number; right: number; top: number; bottom: number; start: number; end: number },
+  datesBelow: ReadonlySet<string>,
 ) {
   const { top, bottom, start, end } = bounds
   const markerTip = top - 6
-  const showDate = formatTime(start, 'date') !== formatTime(end, 'date')
+  const spansDays = formatTime(start, 'date') !== formatTime(end, 'date')
   const active = timeMarkers.value.filter(({ time }) => time >= start && time <= end).map(marker => {
     const opposite = marker.kind === 'minimum' ? 'maximum' : marker.kind === 'maximum' ? 'minimum' : undefined
     const shared = opposite && timeMarkers.value.some(other => other.time === marker.time && other.kind === opposite)
     const direction = shared ? (marker.kind === 'minimum' ? -1 : 1) : 0
     const anchor = x(marker.time) + direction
     const center = anchor + direction * markerHalfWidth
-    const time = formatTime(marker.time, 'time')
-    const lines = showDate ? [formatTime(marker.time, 'date'), time] : [time]
-    return { ...marker, anchor, center, lines, width: Math.ceil(Math.max(...lines.map(text => context.measureText(text).width))) }
+    const showDate = spansDays && !datesBelow.has(formatTime(marker.time, 'date'))
+    const text = formatTime(marker.time, showDate ? 'full' : 'time')
+    return { ...marker, anchor, center, text, width: Math.ceil(context.measureText(text).width) }
   })
-  const labels = layoutMarkerLabels(active, bounds)
-  const hoverLines = active.find(marker => marker.kind === 'hover')?.lines
+  const pointer = active.find(marker => marker.kind === 'hover')
+  const sideMarkers = active.filter(marker => marker.kind !== 'hover')
+  const labels = layoutMarkerLabels(sideMarkers, bounds).map((label, index) => {
+    const { kind, text } = sideMarkers[index]
+    return kind === 'fixed' && text === pointer?.text ? undefined : label
+  })
   context.save()
   context.textAlign = 'left'
-  // Paint the hover marker last so its contour remains visible on top of other markers.
-  for (let index = active.length - 1; index >= 0; index--) {
-    const { anchor, center, kind, lines } = active[index]
+  // The hover marker is first so solid markers cover it when they coincide.
+  for (const { anchor, center, kind } of active) {
     const dashed = kind === 'hover'
     context.strokeStyle = colors[kind]
     context.lineWidth = dashed ? 1 : 1.5
     context.setLineDash(dashed ? [5, 4] : [])
     context.beginPath()
-    context.moveTo(anchor, markerTip)
-    context.lineTo(anchor, bottom)
+    // Start at the bottom so the dashed marker ends there with a visible dash.
+    context.moveTo(anchor, bottom + 5)
+    context.lineTo(anchor, markerTip)
     context.stroke()
 
     context.setLineDash([])
@@ -245,17 +290,25 @@ function drawMarkers(
     context.fillStyle = dashed ? paper : colors[kind]
     context.fill()
     if (dashed) context.stroke()
+  }
 
+  const lineHeight = 13
+  const labelY = top - timeLabelOffset
+  const paintLabel = (text: string, label: { left: number; right: number }, y: number) => {
+    const width = label.right - label.left
+    context.fillStyle = paper
+    context.fillRect(label.left - 2, y - lineHeight / 2, width + 4, lineHeight)
+    context.fillStyle = '#000'
+    context.fillText(text, label.left, y, width)
+  }
+  sideMarkers.forEach(({ text }, index) => {
     const label = labels[index]
-    const duplicatesHover = kind === 'fixed' && lines.every((text, line) => text === hoverLines?.[line])
-    if (label && !duplicatesHover) {
-      const lineHeight = 13
-      const firstLine = top - timeLabelOffset - (lines.length - 1) * lineHeight
-      context.fillStyle = paper
-      context.fillRect(label.left - 2, firstLine - lineHeight / 2, label.right - label.left + 4, lines.length * lineHeight)
-      context.fillStyle = '#000'
-      lines.forEach((text, line) => context.fillText(text, label.left, firstLine + line * lineHeight))
-    }
+    if (label) paintLabel(text, label, labelY)
+  })
+  if (pointer) {
+    const label = layoutPointerLabel(pointer, bounds, sideMarkers, labels)
+    paintLabel(pointer.text, label ?? centeredPlotLabel(pointer.center, pointer.width, bounds),
+      label ? labelY : labelY - lineHeight - 2)
   }
   context.restore()
 }
@@ -413,14 +466,10 @@ watch([drawnPoints, valueScale, startTime, dateFormats, timeMarkers, highlight, 
       </div>
     </div>
     <div class="plot-area">
-      <canvas ref="canvas" :aria-label="label" role="img" tabindex="0"
+      <canvas ref="canvas" :aria-label="label" :aria-description="highlightLabel" role="img" tabindex="0"
         @pointerdown="begin" @pointermove="updateHover" @pointerup="finish"
         @pointerleave="leave" @pointercancel="cancelDrag" @keydown.esc="clearSelection"
         @keydown.left.prevent="pinBy(-1)" @keydown.right.prevent="pinBy(1)" />
-      <div v-if="highlight" class="plot-range">
-        <span>{{ formatTime(highlight.start) }} —</span>
-        <span>{{ formatTime(highlight.end) }}</span>
-      </div>
     </div>
     <p v-if="!selectedExtrema.length">{{ t('plot.empty') }}</p>
   </div>

@@ -1,5 +1,5 @@
-import { RecorderError } from '../recorder-error'
-import { createFetchResponse } from '../transports/fetch-response'
+import { RecorderError } from '../recorder-error.ts'
+import { createFetchResponse } from '../transports/fetch-response.ts'
 
 export const archiveSizeLimit = 8 * 1024 * 1024
 

@@ -1,9 +1,8 @@
-import demoJson from '../public/demo/json?raw'
 import { describe, expect, it, vi } from 'vitest'
 import { readLiveChannels } from '../src/api/adapters/lpz-live'
 import { parseRecorderOrigin } from '../src/api/recorder-origin'
 import { createFetchJson } from '../src/api/transports/fetch-json'
-import { simulateReadings } from '../src/core/channels/demo'
+import { demoChannelResponse, demoChannels, simulateReadings } from '../src/core/channels/demo'
 import liveFixture from './fixtures/live-channels.json'
 
 const origin = parseRecorderOrigin('recorder.test')
@@ -32,16 +31,33 @@ describe('recorder address', () => {
 describe('live channels', () => {
   it('reads the bundled demo under the application path and varies only its values', async () => {
     const demo = new URL('https://example.test/tools/demo/')
-    const channels = await readLiveChannels(demo, async (url) => {
+    const read = (time: number) => readLiveChannels(demo, async url => {
       expect(url.href).toBe('https://example.test/tools/demo/json')
-      return JSON.parse(demoJson)
+      return demoChannelResponse(time)
     })
-    const first = simulateReadings(channels, 0)
-    const next = simulateReadings(channels, 10_000)
+    const first = await read(0)
+    const next = await read(10_000)
     expect(next).not.toEqual(first)
     expect(next.map(({ number, name, unit }) => ({ number, name, unit }))).toEqual(
-      channels.map(({ number, name, unit }) => ({ number, name, unit })),
+      first.map(({ number, name, unit }) => ({ number, name, unit })),
     )
+    expect(Object.keys(demoChannelResponse().channels[0])).toEqual(['Number', 'channelName', 'channelValue', 'channelUnits'])
+  })
+
+  it('keeps a 15-minute demo sample variable within scale without large jumps between seconds', () => {
+    const start = Date.UTC(2026, 11, 25)
+    const samples = Array.from({ length: 900 }, (_, second) => simulateReadings(demoChannels, start + second * 1000))
+    const minimumSpans = [2.5, 2, .16, 1]
+    const maximumSteps = [.21, .21, .13, .28]
+    demoChannels.forEach(({ scale }, index) => {
+      const values = samples.map(channels => Number(channels[index].value.replace(',', '.')))
+      const minimum = Math.min(...values), maximum = Math.max(...values)
+      expect(minimum).toBeGreaterThan(scale.minimum)
+      expect(maximum).toBeLessThan(scale.maximum)
+      expect(maximum - minimum).toBeGreaterThan(minimumSpans[index])
+      const steps = values.slice(1).map((value, position) => Math.abs(value - values[position]))
+      expect(Math.max(...steps)).toBeLessThanOrEqual(maximumSteps[index])
+    })
   })
 
   it('fetches the observed path and preserves device strings', async () => {

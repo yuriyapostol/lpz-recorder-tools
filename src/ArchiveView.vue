@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import ExportDialog from './ExportDialog.vue'
 import ArchiveImportDialog from './ArchiveImportDialog.vue'
 import ArchiveChannel from './ArchiveChannel.vue'
+import MaterialIcon from './MaterialIcon.vue'
 import { providePlotMarkers, resetMarkers } from './plot-markers'
 import { demoArchive } from './api/adapters/demo-archive'
 import { archiveSizeLimit, recorderArchive } from './api/adapters/lpz-archive'
@@ -23,7 +24,7 @@ const { t } = useI18n()
 const importDialog = ref<InstanceType<typeof ArchiveImportDialog>>()
 const fileInput = ref<HTMLInputElement>()
 const savedName = ref('')
-const source = shallowRef<{ archive: LprArchive; name: string; blob: Blob; recorder?: string; recorderId?: string }>()
+const source = shallowRef<{ archive: LprArchive; name: string; blob: Blob; recorderId?: string }>()
 const revision = ref(0)
 const dragDepth = ref(0)
 const busy = ref(false)
@@ -79,7 +80,7 @@ async function runImport(read: (signal: AbortSignal) => Promise<void>) {
   }
 }
 
-async function openArchive(blob: Blob, name: string, signal: AbortSignal, recorder?: string, recorderId?: string) {
+async function openArchive(blob: Blob, name: string, signal: AbortSignal, recorderId?: string) {
   signal.throwIfAborted()
   if (blob.size > archiveSizeLimit) throw new RecorderError('archiveTooLarge')
   const bytes = new Uint8Array(await blob.arrayBuffer())
@@ -87,8 +88,7 @@ async function openArchive(blob: Blob, name: string, signal: AbortSignal, record
   const archive = parseLprArchive(bytes)
   resetMarkers(markers)
   revision.value++
-  source.value = { archive, name, blob, recorder, recorderId }
-  if (recorder) importDialog.value?.close()
+  source.value = { archive, name, blob, recorderId }
 }
 
 onUnmounted(() => operation?.abort())
@@ -108,7 +108,7 @@ function submitRemote(address: string, start: string, end: string, saveToDisk: b
   const recorder = props.recorders.find(item => item.origin === address)
   void runImport(async (signal) => {
     const request = address === props.demoOrigin
-      ? demoArchive(new URL(props.demoOrigin), start, end)
+      ? demoArchive(start, end)
       : recorderArchive(parseRecorderOrigin(address), start, end)
     if (saveToDisk && fileSystem.showSaveFilePicker) {
       const file = await fileSystem.showSaveFilePicker({
@@ -121,7 +121,8 @@ function submitRemote(address: string, start: string, end: string, saveToDisk: b
       importDialog.value?.close()
     } else {
       const blob = await request.read(signal)
-      await openArchive(blob, request.name, signal, recorder?.name || address, recorder?.id)
+      await openArchive(blob, request.name, signal, recorder?.id)
+      importDialog.value?.close()
     }
   })
 }
@@ -153,12 +154,12 @@ function exportOriginal() {
 <template>
   <section aria-labelledby="archive-heading" class="archive-view">
     <h2 id="archive-heading" class="field-label">{{ t('archive.data') }}</h2>
-    <div v-if="source" class="archive-info">
-      <h2>{{ source.name }}</h2>
-      <p v-if="source.recorder" class="archive-address">{{ t('archive.fromRecorder', { name: source.recorder }) }}</p>
-    </div>
     <div class="archive-source" :class="{ dragging: dragDepth > 0 && !busy }"
       @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="dragDepth = Math.max(0, dragDepth - 1)" @drop.prevent="onDrop">
+      <div v-if="source" class="archive-current">
+        <MaterialIcon name="description" />
+        <h2>{{ source.name }}</h2>
+      </div>
       <p>{{ t(source ? 'archive.replaceHint' : 'archive.dropHint') }}</p>
       <div class="archive-actions">
         <input ref="fileInput" id="archive-file" type="file" accept=".lpr,application/octet-stream" hidden @change="onFileSelected" />

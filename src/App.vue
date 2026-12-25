@@ -5,6 +5,7 @@ import ArchiveView from './ArchiveView.vue'
 import LiveChart from './LiveChart.vue'
 import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
 import RecorderInput from './RecorderInput.vue'
+import MaterialIcon from './MaterialIcon.vue'
 import { demoArchive } from './api/adapters/demo-archive'
 import { probeRecorderClock, readMonitoringArchive } from './api/adapters/lpz-monitoring-archive'
 import { readLiveChannels } from './api/adapters/lpz-live'
@@ -15,7 +16,7 @@ import { archivedReadings, archiveClockTime, createBackfillQueue } from './core/
 import type { BackfillCoverage } from './core/channels/archive-backfill'
 import { defaultPeriodSeconds, secondsPerDay } from './core/channels/duration'
 import { createLiveHistory } from './core/channels/live-history'
-import { simulateReadings } from './core/channels/demo'
+import { demoChannelResponse } from './core/channels/demo'
 import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
 import { mergePlotScales, type KnownPlotScale } from './core/channels/plot'
@@ -44,6 +45,7 @@ const { t, locale } = useI18n()
 const languages = { uk: 'UA', en: 'EN' }
 const sections = { live: 'liveView', archive: 'archive.heading' } as const
 const sectionLinks = { live: '#monitoring', archive: '#archives' }
+const backfillNoticeMs = 5000
 const demo = shallowRef<RecorderProfile>({ id: 'demo', name: '', origin: new URL('demo/', document.baseURI).href })
 
 const readJson = createFetchJson()
@@ -73,6 +75,8 @@ let backfillReady = false
 let recorderClock: number | undefined
 const clockUnavailable = ref(false)
 const backfillStatus = shallowRef(backfill.summary(-Infinity))
+const backfillFinishedRecently = ref(false)
+let backfillNoticeTimer: ReturnType<typeof setTimeout> | undefined
 const suggestedChannels = shallowRef<string[]>()
 const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
@@ -124,7 +128,7 @@ const backfillMessage = computed(() => {
   if (clockUnavailable.value) return received ? 'backfill.partial' : 'backfill.incomplete'
   if (pending) return 'backfill.pending'
   if (unavailable) return received ? 'backfill.partial' : 'backfill.incomplete'
-  if (received) return 'backfill.done'
+  if (received && backfillFinishedRecently.value) return 'backfill.done'
 })
 const monitoringStatus = computed(() => {
   if (monitoring.value && !visible.value) return t('pausedHidden')
@@ -203,7 +207,14 @@ function clearReadings() {
   error.value = undefined
 }
 
+function clearBackfillNotice() {
+  clearTimeout(backfillNoticeTimer)
+  backfillNoticeTimer = undefined
+  backfillFinishedRecently.value = false
+}
+
 function pauseBackfill() {
+  clearBackfillNotice()
   backfillReady = false
   clearTimeout(backfillTimer)
   backfillTimer = undefined
@@ -262,6 +273,7 @@ async function readBackfill() {
   const queue = backfill
   const range = queue.next(from, now)
   if (!range) return
+  clearBackfillNotice()
   const controller = new AbortController()
   const { signal } = controller
   backfillRequest = controller
@@ -282,7 +294,7 @@ async function readBackfill() {
     }
     let archive
     if (demoMode) {
-      const request = demoArchive(origin, archiveClockTime(range.start, 0), archiveClockTime(range.end, 0))
+      const request = demoArchive(archiveClockTime(range.start, 0), archiveClockTime(range.end, 0))
       archive = parseLprArchive(new Uint8Array(await (await request.read(signal)).arrayBuffer()))
     } else {
       const response = await readMonitoringArchive(origin, range, offset, signal)
@@ -316,6 +328,12 @@ async function readBackfill() {
     }
     backfillRequest = undefined
     scheduleBackfill()
+    const { loading, pending, received, unavailable } = backfillStatus.value
+    if (queue === backfill && result === 'filled' && backfillReady && received &&
+      !loading && !pending && !unavailable && !clockUnavailable.value) {
+      backfillFinishedRecently.value = true
+      backfillNoticeTimer = setTimeout(clearBackfillNotice, backfillNoticeMs)
+    }
   }
 }
 
@@ -437,7 +455,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
   if (!origin) return false
 
   try {
-    const channels = await readLiveChannels(origin, readJson, signal)
+    const channels = await readLiveChannels(origin, isDemo.value ? async () => demoChannelResponse(Date.now()) : readJson, signal)
     if (signal.aborted) return false
     const receivedAt = new Date()
     const previous = snapshot.value?.receivedAt.getTime()
@@ -447,10 +465,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
       liveHistory = createLiveHistory()
     }
     const interrupted = historyBreak || (previous !== undefined && time - previous > refreshIntervalSeconds.value * 1000 + 2000)
-    snapshot.value = {
-      channels: isDemo.value ? simulateReadings(channels, receivedAt.getTime()) : channels,
-      receivedAt,
-    }
+    snapshot.value = { channels, receivedAt }
     liveHistory.append(time, snapshot.value.channels, interrupted)
     if (clockUnavailable.value && (interrupted || time >= nextBackfillAt)) {
       clockUnavailable.value = false
@@ -512,11 +527,14 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
           <button type="submit" :disabled="!monitoring && !address.trim()">
             {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
           </button>
-          <button type="button" @click="openProfileEditor()">{{ t('configure') }}</button>
+          <button type="button" class="recorder-settings-action" :aria-label="t('configure')" :title="t('configure')"
+            aria-haspopup="dialog" @click="openProfileEditor()">
+            <MaterialIcon name="settings" />
+          </button>
         </div>
         <p v-if="snapshot || monitoringStatus" class="monitoring-status">
           <time v-if="snapshot" :datetime="snapshot.receivedAt.toISOString()">{{ t('lastRead', { time: receivedTime }) }}</time>
-          <span v-if="monitoringStatus" role="status">{{ snapshot ? ` · ${monitoringStatus}` : monitoringStatus }}</span>
+          <span v-if="monitoringStatus" role="status">{{ snapshot ? ' ' : '' }}{{ monitoringStatus }}</span>
         </p>
       </div>
       <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>

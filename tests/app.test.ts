@@ -27,7 +27,8 @@ describe('recorder form', () => {
     const app = createSSRApp(App)
     app.use(createI18n({ legacy: false, locale: 'uk', messages }))
     const html = await renderToString(app)
-    expect(html).toContain('>Налаштувати</button>')
+    expect(html).toMatch(/class="recorder-settings-action" aria-label="Налаштувати"[^>]*><svg class="material-icon"/)
+    expect(html).not.toContain('>Налаштувати</button>')
     expect(html).toContain('Налаштування реєстратора')
     expect(html).toContain('Інтервал оновлення')
     expect(html).toContain('id="profile-address-label">Адреса<')
@@ -106,11 +107,15 @@ it.each(['uk', 'en'])('uses the same %s plot format for local and recorder clock
       },
     })
     app.use(createI18n({ legacy: false, locale, messages }))
-    return (await renderToString(app)).match(/class="plot-range"><span>([^<]+) —</)?.[1]
+    return (await renderToString(app)).match(/aria-description="([^"]+)"/)?.[1]
   }
   const archive = await renderTime(wallClock, true)
   expect(archive).toContain('00:00:00')
+  expect(archive?.split(' — ')[1]).toBe('00:00:01')
   expect(await renderTime(local, false)).toBe(archive)
+  const acrossMidnight = await renderTime(wallClock - 1000, true)
+  expect(acrossMidnight?.split(' — ')[0]).toContain('23:59:59')
+  expect(acrossMidnight?.split(' — ')[1]).toBe(archive?.split(' — ')[0])
 })
 
 it('shows the latest reading alongside the extrema of an earlier selection', async () => {

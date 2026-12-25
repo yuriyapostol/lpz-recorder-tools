@@ -1,4 +1,4 @@
-import { RecorderError } from '../recorder-error'
+import { RecorderError } from '../recorder-error.ts'
 
 export function createFetchResponse(
   fetcher: typeof fetch = globalThis.fetch.bind(globalThis),
