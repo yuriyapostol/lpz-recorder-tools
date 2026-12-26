@@ -1,6 +1,6 @@
 import { archiveClockProbes, archiveClockTime, observeArchiveClock } from '../../core/channels/archive-backfill'
 import type { TimeRange } from '../../core/channels/plot'
-import { parseLprArchive } from '../../parsers/lpr'
+import { parseLprArchive, type LprRecorderMetadata } from '../../parsers/lpr'
 import { recorderArchive } from './lpz-archive'
 
 export async function readMonitoringArchive(origin: URL, range: TimeRange, offset: number, signal: AbortSignal) {
@@ -14,12 +14,15 @@ export async function readMonitoringArchive(origin: URL, range: TimeRange, offse
 
 export async function probeRecorderClock(origin: URL, signal: AbortSignal) {
   const now = new Date()
+  let recorder: LprRecorderMetadata | undefined
   for (const range of archiveClockProbes(now.getTime(), now.getTimezoneOffset())) {
     try {
-      const { clock } = await readMonitoringArchive(origin, range, 0, signal)
-      if (clock !== undefined) return clock
+      const { clock, archive } = await readMonitoringArchive(origin, range, 0, signal)
+      recorder = archive.recorder ?? recorder
+      if (clock !== undefined) return { clock, recorder }
     } catch {
       signal.throwIfAborted()
     }
   }
+  return { clock: undefined, recorder }
 }

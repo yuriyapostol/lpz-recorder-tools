@@ -70,7 +70,7 @@ defineExpose({ showModal, close: () => dialog.value?.close() })
     <DurationInput id="profile-interval" v-model="interval" :label="t('refreshInterval')" />
     <DurationInput id="profile-period" v-model="period" :label="t('plot.period')" />
     <PlotScaleToggle v-model="dynamicScale" />
-    <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
+    <p v-if="storageIssue" class="status-message" data-tone="warning" role="alert">{{ t('storageIssue') }}</p>
     <template #actions>
       <button v-if="profile && !isDemo" type="button" @click="emit('remove')">{{ t('remove') }}</button>
     </template>

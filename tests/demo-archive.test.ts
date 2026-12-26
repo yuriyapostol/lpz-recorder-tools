@@ -18,6 +18,7 @@ describe('synthetic demo archives', () => {
     const bytes = new Uint8Array(await blob.arrayBuffer())
     expect(readLprHeader(bytes)).toMatchObject({ ...demoDevice, copiedAtSeconds: copiedAt / 1000 })
     const archive = parseLprArchive(bytes)
+    expect(archive.recorder).toEqual(demoDevice)
     const range = { start: Date.parse(start + 'Z'), end: Date.parse(end + 'Z') }
     const { scales } = archivedReadings(archive, demoChannels, range, 0)
     expect(archive.chains).toHaveLength(4)
@@ -39,6 +40,37 @@ describe('synthetic demo archives', () => {
         })
       }
     }
+  })
+
+  it('shows morning and evening demand in a full-day archive with a delayed return temperature', async () => {
+    const request = demoArchive('2026-12-25T00:00:00', '2026-12-26T00:00:00')
+    const blob = await request.read(new AbortController().signal)
+    const archive = parseLprArchive(new Uint8Array(await blob.arrayBuffer()))
+    const minutesPerDay = 24 * 60
+    const readings = archive.chains.map((chain, index) => {
+      const series = indexLprChannel(chain)
+      expect(series.length).toBe(86_400)
+      const values = Array.from({ length: minutesPerDay }, (_, minute) => series.at(minute * 60)!.value!)
+      expect(Math.min(...values)).toBeGreaterThan(demoChannels[index].scale.minimum)
+      expect(Math.max(...values)).toBeLessThan(demoChannels[index].scale.maximum)
+      return values
+    })
+    const minimumPeakRise = [10, 6, .3, 3]
+    for (const [index, values] of readings.entries()) {
+      const hourlyMean = (hour: number) => values.slice(hour * 60, (hour + 1) * 60)
+        .reduce((sum, value) => sum + value, 0) / 60
+      expect(hourlyMean(7) - hourlyMean(3)).toBeGreaterThan(minimumPeakRise[index])
+      expect(hourlyMean(19) - hourlyMean(15)).toBeGreaterThan(minimumPeakRise[index])
+    }
+
+    const morningRise = (channel: number, threshold: number) =>
+      readings[channel].findIndex((value, minute) => minute >= 5 * 60 && value > threshold)
+    const flow = morningRise(3, 8.5)
+    const supply = morningRise(0, 66)
+    const returnTemperature = morningRise(1, 50)
+    expect(flow).toBeGreaterThanOrEqual(5 * 60)
+    expect(supply).toBeGreaterThan(flow)
+    expect(returnTemperature).toBeGreaterThan(supply)
   })
 
   it('streams the same bytes to disk and supports cancellation', async () => {

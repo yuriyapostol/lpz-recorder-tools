@@ -5,6 +5,7 @@ import App from '../src/App.vue'
 import { messages } from '../src/locales/messages'
 import { readMonitoringArchive, probeRecorderClock } from '../src/api/adapters/lpz-monitoring-archive'
 import { readLiveChannels } from '../src/api/adapters/lpz-live'
+import { RecorderError } from '../src/api/recorder-error'
 import type { LprArchive, LprBlock } from '../src/parsers/lpr'
 import type { TimeRange } from '../src/core/channels/plot'
 
@@ -63,15 +64,15 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-async function start(periodSeconds = 120, collapsedChannels = ['2']) {
+async function start(periodSeconds = 120, collapsedChannels = ['2'], name = 'Recorder', selection = 'one') {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-25T10:00:00Z'))
   const entries = new Map([
-    ['lpz-recorder-tools:profile:one', JSON.stringify({
-      name: 'Recorder', origin: 'http://recorder.test', refreshIntervalSeconds: 1,
+    [selection === 'demo' ? 'lpz-recorder-tools:demo' : 'lpz-recorder-tools:profile:one', JSON.stringify({
+      name, origin: 'http://recorder.test', refreshIntervalSeconds: 1,
       periodSeconds, collapsedChannels,
     })],
-    ['lpz-recorder-tools:selection', 'one'],
+    ['lpz-recorder-tools:selection', selection],
   ])
   vi.stubGlobal('document', {
     baseURI: 'https://example.test/', hidden: false, documentElement: {},
@@ -83,8 +84,13 @@ async function start(periodSeconds = 120, collapsedChannels = ['2']) {
     setItem: (key: string, value: string) => entries.set(key, value),
     removeItem: (key: string) => entries.delete(key),
   } })
-  vi.mocked(readLiveChannels).mockResolvedValue(channels)
-  vi.mocked(probeRecorderClock).mockResolvedValue(0)
+  if (selection === 'demo') {
+    const liveAdapter = await vi.importActual<typeof import('../src/api/adapters/lpz-live')>('../src/api/adapters/lpz-live')
+    vi.mocked(readLiveChannels).mockImplementation(liveAdapter.readLiveChannels)
+  } else {
+    vi.mocked(readLiveChannels).mockResolvedValue(channels)
+  }
+  vi.mocked(probeRecorderClock).mockResolvedValue({ clock: 0, recorder: undefined })
   const root = element('root')
   let state: any
   app = renderer.createApp({
@@ -103,6 +109,92 @@ async function start(periodSeconds = 120, collapsedChannels = ['2']) {
 }
 
 describe('monitoring backfill lifecycle', () => {
+  it('keeps the recorder heading hidden while waiting for the first response and after a failed read', async () => {
+    let fail: (error: RecorderError) => void = () => {}
+    vi.mocked(readLiveChannels).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
+    const state = await start()
+    expect(state.recorderTitle.value).toBeUndefined()
+    expect(state.monitoringStatus.value).toBe(messages.uk.loading)
+    expect(state.connectionState.value).toBe('connecting')
+    expect(state.monitoringStatusTone.value).toBe('info')
+
+    fail(new RecorderError('network'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(state.recorderTitle.value).toBeUndefined()
+    expect(state.monitoringStatus.value).toContain(messages.uk.errors.network)
+    expect(state.connectionState.value).toBe('error')
+    expect(state.monitoringStatusTone.value).toBe('error')
+  })
+
+  it.each(['Recorder', ''])('uses archive metadata for the current recorder (saved name: %j)', async (name) => {
+    const recorder = {
+      deviceName: 'Test device', deviceType: 'Test model', serialNumber: 'TEST-1',
+      manufacturedOn: '01/02/2020', firmwareVersion: 'v1.2',
+    }
+    vi.mocked(readMonitoringArchive).mockImplementation(async (_origin, range) => ({
+      clock: 0, archive: { ...archive(range), recorder },
+    }))
+    const state = await start(120, ['2'], name)
+    expect(state.connectionState.value).toBe('active')
+    expect(state.monitoringStatusTone.value).toBe('success')
+    expect(state.recorderTitle.value).toBe(name || recorder.deviceName)
+    const passport = [
+      { label: 'monitoring.deviceType', value: 'Test model' },
+      { label: 'monitoring.serialNumber', value: 'TEST-1' },
+      { label: 'monitoring.manufacturedOn', value: '01.02.2020' },
+      { label: 'monitoring.firmware', value: 'v1.2' },
+    ]
+    expect(state.recorderDetails.value).toEqual(name
+      ? [{ label: 'monitoring.deviceName', value: 'Test device' }, ...passport]
+      : passport)
+    state.locale.value = 'en'
+    expect(state.recorderDetails.value).toContainEqual({ label: 'monitoring.manufacturedOn', value: '02/01/2020' })
+    state.locale.value = 'uk'
+    state.toggleMonitoring()
+    expect(state.connectionState.value).toBe('paused')
+    expect(state.monitoringStatusTone.value).toBe('neutral')
+    expect(state.recorderDetails.value).toContainEqual({ label: 'monitoring.firmware', value: 'v1.2' })
+    expect(state.recorderTitle.value).toBe(name || recorder.deviceName)
+    state.updateAddress('')
+    expect(state.connectionState.value).toBe('idle')
+    expect(state.recorderTitle.value).toBeUndefined()
+    expect(state.recorderDetails.value).toEqual([])
+    expect(state.monitoringStatus.value).toBe(messages.uk.monitoring.recorderHint)
+  })
+
+  it('shows metadata from an archive probe even when clock verification fails', async () => {
+    vi.mocked(probeRecorderClock).mockResolvedValueOnce({
+      clock: undefined, recorder: { deviceName: 'Test device', serialNumber: 'TEST-1' },
+    })
+    const state = await start(120, ['2'], '')
+    expect(readMonitoringArchive).not.toHaveBeenCalled()
+    expect(state.recorderTitle.value).toBe('Test device')
+    expect(state.recorderDetails.value).toEqual([{ label: 'monitoring.serialNumber', value: 'TEST-1' }])
+  })
+
+  it.each(['', 'Demo profile'])('uses the demo LPR for passport details (saved name: %j)', async (name) => {
+    const state = await start(120, ['2'], name, 'demo')
+    await vi.advanceTimersByTimeAsync(10)
+    expect(state.recorderTitle.value).toBe(name || 'R10 Demo')
+    const passport = [
+      { label: 'monitoring.deviceType', value: 'R10(L/M)' },
+      { label: 'monitoring.serialNumber', value: 'D10001' },
+      { label: 'monitoring.manufacturedOn', value: '01.01.2026' },
+      { label: 'monitoring.firmware', value: 'v2.4.7' },
+    ]
+    expect(state.recorderDetails.value).toEqual(name
+      ? [{ label: 'monitoring.deviceName', value: 'R10 Demo' }, ...passport]
+      : passport)
+    expect(probeRecorderClock).not.toHaveBeenCalled()
+  })
+
+  it('uses the demo address until an archive has been read', async () => {
+    const state = await start(120, ['1', '2', '3', '4'], '', 'demo')
+    expect(state.recorderTitle.value).toBe('https://example.test/demo/')
+    expect(state.recorderDetails.value).toEqual([])
+    expect(probeRecorderClock).not.toHaveBeenCalled()
+  })
+
   it('ignores collapsed channels, reuses cached readings and fetches a channel when expanded', async () => {
     vi.mocked(readMonitoringArchive).mockImplementation(async (_origin, range) => ({ clock: 0, archive: archive(range) }))
     const state = await start()
@@ -129,6 +221,7 @@ describe('monitoring backfill lifecycle', () => {
     await vi.advanceTimersByTimeAsync(80_001)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(3)
     expect(state.monitoringStatus.value).toBe(messages.uk.backfill.partial)
+    expect(state.monitoringStatusTone.value).toBe('warning')
     await vi.advanceTimersByTimeAsync(5001)
     expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.partial)
   })

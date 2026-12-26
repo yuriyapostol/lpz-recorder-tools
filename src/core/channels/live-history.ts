@@ -55,15 +55,17 @@ export function createLiveHistory() {
   }
 
   // Read the circular buffer in place so each chart only retains its drawn points.
-  function liveWindow(entry: Series, start: number): PlotPoints {
+  function liveWindow(entry: Series, start: number): PlotPoints & { sampleAt(index: number): Sample } {
     const end = next
     let length = 0
     while (length < samples.length && samples.at(end - length - 1)!.time >= start) length++
+    const sampleAt = (index: number) => samples.at(end - length + index)!
     return {
       length,
+      sampleAt,
       at(index) {
         if (index < 0 || index >= length) return
-        const sample = samples.at(end - length + index)!
+        const sample = sampleAt(index)
         return {
           time: sample.time, breakBefore: sample.breakBefore,
           value: sample.values.get(entry) ?? null, unit: entry.channel.unit,
@@ -114,8 +116,8 @@ export function createLiveHistory() {
     const latest = samples.at(next - 1)
     const start = latest && seconds !== undefined ? latest.time - seconds * 1000 : -Infinity
     const live = liveWindow(entry, start)
-    const segments = archive.get(entry.key)
-    if (!latest || !segments?.length) return live
+    const segments = archive.get(entry.key) ?? []
+    if (!latest || !segments.length) return live
     const archiveStart = Math.max(start, latest.time - secondsPerDay * 1000)
     const pieces: { source: PlotPoints; from: number; start: number; end: number; archived: boolean }[] = []
     let length = 0
@@ -126,16 +128,26 @@ export function createLiveHistory() {
       length += to - from
       pieces.push({ source, from, start, end: length, archived })
     }
-    const latestTime = latest.time
-    for (const segment of segments) {
-      if (segment.at(-1)!.time < archiveStart) continue
-      const from = lowerBound(segment.length, index => segment[index].time >= archiveStart)
-      const to = lowerBound(segment.length, index => segment[index].time >= latestTime)
-      if (from >= to) continue
-      const until = lowerBound(live.length, index => live.at(index)!.time >= segment[from].time)
-      add(live, liveIndex, until)
-      add(segment, from, to, true)
-      liveIndex = until
+    function addArchive(fromTime: number, toTime: number) {
+      if (fromTime >= toTime) return
+      const first = lowerBound(segments.length, index => segments[index].at(-1)!.time >= fromTime)
+      for (let index = first; index < segments.length; index++) {
+        const segment = segments[index]
+        if (segment[0].time >= toTime) break
+        const from = lowerBound(segment.length, offset => segment[offset].time >= fromTime)
+        const to = lowerBound(segment.length, offset => segment[offset].time >= toTime)
+        add(segment, from, to, true)
+      }
+    }
+    // A fetched range may cover both a gap and readings already received live.
+    // Insert archive readings only before each continuous run of live samples.
+    for (let index = 0; index < live.length; index++) {
+      const sample = live.sampleAt(index)
+      if (index > 0 && !sample.breakBefore) continue
+      add(live, liveIndex, index)
+      const from = index === 0 ? archiveStart : Math.max(archiveStart, live.sampleAt(index - 1).time + 1)
+      addArchive(from, sample.time)
+      liveIndex = index
     }
     add(live, liveIndex, live.length)
 
@@ -156,9 +168,9 @@ export function createLiveHistory() {
           ? (preceding as ArchivedReading).coverageEnd < point.time
           : point.time - preceding.time > 1000) }
       }
-      if (offset === 0 && precedingPiece?.archived && preceding?.value != null &&
-          current.time - (preceding as ArchivedReading).coverageEnd < 1000) {
-        return { ...current, breakBefore: false }
+      if (offset === 0 && precedingPiece?.archived) {
+        const archived = preceding as ArchivedReading
+        return { ...current, breakBefore: archived.value === null || current.time - archived.coverageEnd >= 1000 }
       }
       return current
     }

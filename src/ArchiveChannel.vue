@@ -73,8 +73,8 @@ function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', sel
         :selection="markers.selection" :create-file="exportArchive" />
     </template>
     <template #default="{ label }">
-      <p v-if="channel?.unsupported" role="status">{{ t('archive.unsupported') }}</p>
-      <p v-if="!channel" role="alert">{{ t('archive.invalidSegment') }}</p>
+      <p v-if="channel?.unsupported" class="status-message" data-tone="warning" role="status">{{ t('archive.unsupported') }}</p>
+      <p v-if="!channel" class="status-message" data-tone="error" role="alert">{{ t('archive.invalidSegment') }}</p>
       <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :scale="scale" :label="label" recorder-clock />
     </template>
   </ChannelPanel>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from './Dialog.vue'
 import DateTimeInput from './DateTimeInput.vue'
@@ -29,12 +29,6 @@ const open = ref(false)
 
 const isDemo = computed(() => selectedRecorder.value.trim() === props.demoOrigin)
 const range = computed(() => isDemo.value ? demoRange.value : realRange.value)
-watch(isDemo, demo => {
-  if (!demo || range.value.from || range.value.to) return
-  const now = Date.now()
-  range.value.from = new Date(now - 15 * 60_000).toISOString().slice(0, 19)
-  range.value.to = new Date(now).toISOString().slice(0, 19)
-})
 
 function showModal() {
   selectedRecorder.value = props.defaultRecorder || props.recorders[0]?.origin || ''
@@ -77,9 +71,9 @@ defineExpose({ showModal, close, open })
       <RecorderInput id="archive-recorder" ref="recorderInput" :value="selectedRecorder" :options="recorders"
         :disabled="busy" @change="selectedRecorder = $event" />
     </div>
-    <p class="archive-clock-note">{{ t(isDemo ? 'archive.demoClock' : 'archive.sameClock') }}
-      <span> {{ t('archive.examplePrefix') }} </span><button type="button" class="archive-period-example" :disabled="busy"
-        @click="fillPreviousDay">{{ t('archive.previousDayExample') }}</button>
+    <p class="input-hint archive-period-hint">{{ `${t('archive.sameClock')} ${t('archive.examplePrefix')} ` }}
+      <button type="button" class="archive-period-example" :disabled="busy"
+        @click="fillPreviousDay">{{ t('archive.previousDayExample') }}</button>.
     </p>
     <DateTimeInput v-model="range.from" :label="t('archive.from')" :disabled="busy" />
     <DateTimeInput v-model="range.to" :label="t('archive.to')" :disabled="busy" />
@@ -87,12 +81,14 @@ defineExpose({ showModal, close, open })
       <option value="open">{{ t('archive.openMode') }}</option>
       <option value="disk">{{ t('archive.diskMode') }}</option>
     </Select>
-    <p v-if="busy" role="status">{{ t('loading') }}</p>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="busy" class="status-message" data-tone="info" role="status">{{ t('loading') }}</p>
+    <p v-if="error" class="status-message" data-tone="error" role="alert">{{ error }}</p>
   </Dialog>
 </template>
 
 <style scoped>
+.archive-period-hint { margin: 0; }
+
 .archive-period-example {
   padding: 0;
   border: 0;

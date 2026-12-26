@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { dateFields } from './locales/date-format'
+import { recorderDetailFields } from './locales/recorder-details'
 import ArchiveView from './ArchiveView.vue'
 import LiveChart from './LiveChart.vue'
 import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
 import RecorderInput from './RecorderInput.vue'
+import RecorderSummary from './RecorderSummary.vue'
 import MaterialIcon from './MaterialIcon.vue'
 import { demoArchive } from './api/adapters/demo-archive'
 import { probeRecorderClock, readMonitoringArchive } from './api/adapters/lpz-monitoring-archive'
@@ -20,7 +23,7 @@ import { demoChannelResponse } from './core/channels/demo'
 import type { LiveChannel } from './core/channels/live-channel'
 import { createLivePolling, liveIntervalSeconds } from './core/channels/live-polling'
 import { mergePlotScales, type KnownPlotScale } from './core/channels/plot'
-import { parseLprArchive } from './parsers/lpr'
+import { parseLprArchive, type LprRecorderMetadata } from './parsers/lpr'
 import {
   loadDemoProfile,
   storeDemoProfile,
@@ -60,7 +63,7 @@ const visible = ref(!document.hidden)
 const snapshot = shallowRef<Snapshot>()
 const receivedTime = computed(() => snapshot.value && new Date(Math.round(snapshot.value.receivedAt.getTime() / 1000) * 1000)
   .toLocaleString(locale.value, {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    ...dateFields, hour: '2-digit', minute: '2-digit', second: '2-digit',
   }))
 let liveHistory = createLiveHistory()
 const history = shallowRef(liveHistory.view())
@@ -83,6 +86,7 @@ const error = shallowRef<RecorderError>()
 const storageIssue = ref(false)
 const profileDialog = ref<InstanceType<typeof RecorderSettingsDialog>>()
 const activeOrigin = shallowRef<URL>()
+const recorderMetadata = shallowRef<LprRecorderMetadata>()
 const channelScales = shallowRef<Record<string, KnownPlotScale>>({})
 const dynamicPlotScale = ref(false)
 
@@ -116,6 +120,29 @@ const archiveRecorders = computed(() => {
   return [...byOrigin.values()]
 })
 const selectedProfile = computed(() => isDemo.value ? demo.value : profiles.value.find(profile => profile.id === selectedId.value))
+const recorderTitle = computed(() => {
+  if (!snapshot.value) return
+  return selectedProfile.value?.name || recorderMetadata.value?.deviceName ||
+    selectedProfile.value?.origin || activeOrigin.value?.origin
+})
+const recorderDetails = computed(() =>
+  snapshot.value ? recorderDetailFields(recorderMetadata.value, recorderTitle.value, locale.value) : [],
+)
+const showRecorderHint = computed(() => !monitoring.value && !snapshot.value && !error.value)
+const connectionState = computed(() => {
+  if ((monitoring.value && !visible.value) || (!monitoring.value && snapshot.value)) return 'paused'
+  if (error.value) return error.value.code === 'invalidAddress' ? 'invalid' : 'error'
+  if (!monitoring.value) return 'idle'
+  return snapshot.value ? 'active' : 'connecting'
+})
+const connectionTones = {
+  idle: 'neutral',
+  connecting: 'info',
+  active: 'success',
+  paused: 'neutral',
+  invalid: 'error',
+  error: 'error',
+} as const
 watch([() => selectedProfile.value?.id, () => selectedProfile.value?.origin], () => {
   channelScales.value = {}
   const profile = selectedProfile.value
@@ -138,9 +165,21 @@ const monitoringStatus = computed(() => {
     const message = t(`errors.${failure.code}`, { status: failure.status })
     return monitoring.value ? `${message} ${t('retrying')}` : message
   }
-  if (!monitoring.value) return snapshot.value ? t('paused') : ''
+  if (!monitoring.value) {
+    if (snapshot.value) return t('paused')
+    if (showRecorderHint.value) return t('monitoring.recorderHint')
+    return ''
+  }
   if (!snapshot.value) return t('loading')
   return backfillMessage.value ? t(backfillMessage.value) : ''
+})
+const monitoringStatusTone = computed(() => {
+  const state = connectionState.value
+  if (state !== 'active') return connectionTones[state]
+  const archiveMessage = backfillMessage.value
+  if (archiveMessage === 'backfill.partial' || archiveMessage === 'backfill.incomplete') return 'warning'
+  if (archiveMessage === 'backfill.loading' || archiveMessage === 'backfill.pending') return 'info'
+  return connectionTones[state]
 })
 const chartProfile = computed(() => {
   const profile = selectedProfile.value
@@ -219,6 +258,7 @@ function clearReadings() {
   stopMonitoring()
   activeOrigin.value = undefined
   snapshot.value = undefined
+  recorderMetadata.value = undefined
   liveHistory = createLiveHistory()
   resetBackfill()
   history.value = liveHistory.view()
@@ -315,7 +355,8 @@ async function readBackfill() {
     if (!demoMode && recorderClock === undefined) {
       const observed = await probeRecorderClock(origin, signal)
       signal.throwIfAborted()
-      recorderClock = observed
+      recorderClock = observed.clock
+      if (observed.recorder) recorderMetadata.value = observed.recorder
     }
     const offset = demoMode ? 0 : recorderClock
     if (offset === undefined) {
@@ -340,6 +381,7 @@ async function readBackfill() {
     const latest = snapshot.value ?? current
     const visibleRange = { start: Math.max(range.start, latest.receivedAt.getTime() - periodSeconds.value * 1000), end: range.end }
     if (visibleRange.start >= visibleRange.end) { result = 'canceled'; return }
+    if (archive.recorder) recorderMetadata.value = archive.recorder
     const readings = archivedReadings(archive, latest.channels, visibleRange, offset, requestedChannels)
     rememberChannelScales(origin, readings.scales)
     liveHistory.addArchive(readings.points, latest.receivedAt.getTime() - secondsPerDay * 1000)
@@ -553,11 +595,15 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     <div v-show="view === 'live'">
     <form @submit.prevent="toggleMonitoring">
       <div>
-        <span class="field-label">{{ t('recorder') }}</span>
+        <div class="field-label status-heading">
+          <span id="recorder-address-label">{{ t('monitoring.connection') }}</span>
+          <span class="status-badge" :data-tone="connectionTones[connectionState]">{{ t(`monitoring.connectionState.${connectionState}`) }}</span>
+        </div>
         <div class="row">
           <RecorderInput id="recorder-address" ref="recorderInput" :value="address" :options="options"
-            :selected-id="selectedId"
-            :invalid="addressInvalid" :described-by="addressInvalid ? 'read-error' : undefined" @change="updateAddress" />
+            :selected-id="selectedId" labelled-by="recorder-address-label" :invalid="addressInvalid"
+            :described-by="addressInvalid ? 'read-error' : showRecorderHint ? 'monitoring-status' : undefined"
+            @change="updateAddress" />
           <button type="submit" :disabled="!monitoring && !address.trim()">
             {{ monitoring ? t('pause') : snapshot ? t('resume') : t('connect') }}
           </button>
@@ -566,18 +612,21 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
             <MaterialIcon name="settings" />
           </button>
         </div>
-        <p v-if="snapshot || monitoringStatus" class="monitoring-status">
+        <p v-if="snapshot || monitoringStatus" id="monitoring-status" class="status-message" :data-tone="monitoringStatusTone">
           <time v-if="snapshot" :datetime="snapshot.receivedAt.toISOString()">{{ t('lastRead', { time: receivedTime }) }}</time>
           <span v-if="monitoringStatus" role="status">{{ snapshot ? ' ' : '' }}{{ monitoringStatus }}</span>
         </p>
+        <p v-if="addressInvalid" id="read-error" class="status-message" data-tone="error" role="alert">
+          {{ t('errors.invalidAddress') }}
+        </p>
       </div>
-      <p v-if="storageIssue" role="alert">{{ t('storageIssue') }}</p>
-      <p v-if="addressInvalid" id="read-error" role="alert">{{ t('errors.invalidAddress') }}</p>
+      <p v-if="storageIssue" class="status-message" data-tone="warning" role="alert">{{ t('storageIssue') }}</p>
     </form>
 
     <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
       :is-demo="isDemo" :storage-issue="storageIssue" :dynamic-scale="dynamicPlotScale" @save="saveProfile" @remove="deleteProfile" />
 
+    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" />
     <LiveChart :key="selectedId" :dynamic-scale="dynamicPlotScale" :scales="channelScales"
       :history="history" :seconds="periodSeconds" :recorder="chartProfile" :snapshot="snapshot"
       @collapse="saveCollapsedChannels" />

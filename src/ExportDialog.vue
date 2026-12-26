@@ -67,6 +67,6 @@ function save() {
       <option value=",">{{ t('export.comma') }}</option>
       <option value=";">{{ t('export.semicolon') }}</option>
     </Select>
-    <p v-if="failed" role="alert">{{ t('export.failed') }}</p>
+    <p v-if="failed" class="status-message" data-tone="error" role="alert">{{ t('export.failed') }}</p>
   </Dialog>
 </template>

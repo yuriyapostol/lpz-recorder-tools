@@ -44,11 +44,11 @@ describe('live channels', () => {
     expect(Object.keys(demoChannelResponse().channels[0])).toEqual(['Number', 'channelName', 'channelValue', 'channelUnits'])
   })
 
-  it('keeps a 15-minute demo sample variable within scale without large jumps between seconds', () => {
-    const start = Date.UTC(2026, 11, 25)
+  it.each([0, 3, 7.5, 14, 19, 23.9])('shows smooth 15-minute variations starting at hour %s', (hour) => {
+    const start = Date.UTC(2026, 11, 25) + hour * 3_600_000
     const samples = Array.from({ length: 900 }, (_, second) => simulateReadings(demoChannels, start + second * 1000))
-    const minimumSpans = [2.5, 2, .16, 1]
-    const maximumSteps = [.21, .21, .13, .28]
+    const minimumSpans = [4, 3, .2, 1.2]
+    const maximumSteps = [.21, .21, .06, .09]
     demoChannels.forEach(({ scale }, index) => {
       const values = samples.map(channels => Number(channels[index].value.replace(',', '.')))
       const minimum = Math.min(...values), maximum = Math.max(...values)

@@ -30,9 +30,9 @@ function exportLive(
 </script>
 
 <template>
-  <section v-if="history.length" aria-labelledby="live-plot-heading">
-    <h2 id="live-plot-heading" class="live-chart-heading">{{ t('channels') }} ({{ channelCount }})</h2>
-    <p v-if="history.length && !channelCount">{{ t('empty') }}</p>
+  <section v-if="history.length" class="live-chart" aria-labelledby="live-plot-heading">
+    <h2 id="live-plot-heading" class="field-label">{{ t('channels') }} ({{ channelCount }})</h2>
+    <p v-if="history.length && !channelCount" class="status-message" data-tone="neutral">{{ t('empty') }}</p>
     <ChannelPanel v-for="entry in history.options" :key="entry.key" :number="entry.channel.number"
       :name="entry.channel.name" :recorder="recorder" @collapse="(id, channels) => emit('collapse', id, channels)">
       <template #actions="{ label, collapsed }">

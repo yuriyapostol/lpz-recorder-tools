@@ -5,6 +5,7 @@ import ExportDialog from './ExportDialog.vue'
 import ArchiveImportDialog from './ArchiveImportDialog.vue'
 import ArchiveChannel from './ArchiveChannel.vue'
 import MaterialIcon from './MaterialIcon.vue'
+import RecorderSummary from './RecorderSummary.vue'
 import { providePlotMarkers, resetMarkers } from './plot-markers'
 import { demoArchive } from './api/adapters/demo-archive'
 import { archiveSizeLimit, recorderArchive } from './api/adapters/lpz-archive'
@@ -12,6 +13,7 @@ import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { LprFormatError, parseLprArchive } from './parsers/lpr'
 import type { LprArchive } from './parsers/lpr'
+import { recorderDetailFields } from './locales/recorder-details'
 
 const props = defineProps<{
   recorders: readonly { origin: string; name: string; id?: string; collapsedChannels?: string[] }[]
@@ -20,11 +22,18 @@ const props = defineProps<{
   dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const importDialog = ref<InstanceType<typeof ArchiveImportDialog>>()
 const fileInput = ref<HTMLInputElement>()
 const savedName = ref('')
-const source = shallowRef<{ archive: LprArchive; name: string; blob: Blob; recorderId?: string }>()
+const source = shallowRef<{
+  archive: LprArchive
+  name: string
+  blob: Blob
+  downloadUrl: string
+  kind: 'file' | 'recorder'
+  recorderId?: string
+}>()
 const revision = ref(0)
 const dragDepth = ref(0)
 const busy = ref(false)
@@ -50,6 +59,17 @@ const bounds = computed(() => {
   return { start, end }
 })
 const sourceRecorder = computed(() => props.recorders.find(item => item.id && item.id === source.value?.recorderId))
+const recorderTitle = computed(() => {
+  const recorder = source.value?.archive.recorder
+  if (recorder) return recorder.deviceName || t('recorder')
+})
+const recorderDetails = computed(() => recorderDetailFields(source.value?.archive.recorder, recorderTitle.value, locale.value))
+const sourceMessage = computed(() => {
+  const opened = source.value
+  if (!opened) return t('archive.dropHint')
+  const prefix = t(opened.kind === 'file' ? 'archive.fileOpened' : 'archive.dataReceived')
+  return `${prefix} ${t('archive.replaceHint')}`
+})
 
 function archiveError(failure: unknown) {
   if (failure instanceof RecorderError) {
@@ -80,18 +100,26 @@ async function runImport(read: (signal: AbortSignal) => Promise<void>) {
   }
 }
 
-async function openArchive(blob: Blob, name: string, signal: AbortSignal, recorderId?: string) {
+async function openArchive(
+  blob: Blob, name: string, signal: AbortSignal, kind: 'file' | 'recorder', recorderId?: string,
+) {
   signal.throwIfAborted()
   if (blob.size > archiveSizeLimit) throw new RecorderError('archiveTooLarge')
   const bytes = new Uint8Array(await blob.arrayBuffer())
   signal.throwIfAborted()
   const archive = parseLprArchive(bytes)
+  const downloadUrl = URL.createObjectURL(blob)
+  const previous = source.value
   resetMarkers(markers)
   revision.value++
-  source.value = { archive, name, blob, recorderId }
+  source.value = { archive, name, blob, downloadUrl, kind, recorderId }
+  if (previous) URL.revokeObjectURL(previous.downloadUrl)
 }
 
-onUnmounted(() => operation?.abort())
+onUnmounted(() => {
+  operation?.abort()
+  if (source.value) URL.revokeObjectURL(source.value.downloadUrl)
+})
 
 function showRemoteImport() {
   if (busy.value) return
@@ -121,14 +149,14 @@ function submitRemote(address: string, start: string, end: string, saveToDisk: b
       importDialog.value?.close()
     } else {
       const blob = await request.read(signal)
-      await openArchive(blob, request.name, signal, recorder?.id)
+      await openArchive(blob, request.name, signal, 'recorder', recorder?.id)
       importDialog.value?.close()
     }
   })
 }
 
 function openFile(file?: File) {
-  if (file) void runImport((signal) => openArchive(file, file.name, signal))
+  if (file) void runImport((signal) => openArchive(file, file.name, signal, 'file'))
 }
 
 function onFileSelected(event: Event) {
@@ -153,35 +181,41 @@ function exportOriginal() {
 
 <template>
   <section aria-labelledby="archive-heading" class="archive-view">
-    <h2 id="archive-heading" class="field-label">{{ t('archive.data') }}</h2>
+    <div class="field-label status-heading">
+      <h2 id="archive-heading">{{ t('archive.data') }}</h2>
+    </div>
     <div class="archive-source" :class="{ dragging: dragDepth > 0 && !busy }"
       @dragenter.prevent="onDragEnter" @dragover.prevent @dragleave="dragDepth = Math.max(0, dragDepth - 1)" @drop.prevent="onDrop">
       <div v-if="source" class="archive-current">
         <MaterialIcon name="description" />
-        <h2>{{ source.name }}</h2>
+        <a :href="source.downloadUrl" :download="source.name">{{ source.name }}</a>
       </div>
-      <p>{{ t(source ? 'archive.replaceHint' : 'archive.dropHint') }}</p>
       <div class="archive-actions">
         <input ref="fileInput" id="archive-file" type="file" accept=".lpr,application/octet-stream" hidden @change="onFileSelected" />
         <button type="button" :disabled="busy" @click="fileInput?.click()">{{ t('archive.file') }}</button>
         <button type="button" :disabled="busy" @click="showRemoteImport">{{ t('archive.read') }}</button>
       </div>
-      <p v-if="busy && !importDialog?.open" role="status">{{ t('loading') }}</p>
-      <p v-if="error && !importDialog?.open" role="alert">{{ t(error.key, { status: error.status }) }}</p>
-      <p v-if="savedName" role="status">{{ t('archive.saved', { name: savedName }) }}</p>
     </div>
+    <p class="status-message" :data-tone="source ? 'success' : 'neutral'" role="status">{{ sourceMessage }}</p>
+    <p v-if="busy && !importDialog?.open" class="status-message" data-tone="info" role="status">{{ t('loading') }}</p>
+    <p v-else-if="error && !importDialog?.open" class="status-message" data-tone="error" role="alert">
+      {{ t(error.key, { status: error.status }) }}
+    </p>
+    <p v-else-if="savedName" class="status-message" data-tone="success" role="status">{{ t('archive.saved', { name: savedName }) }}</p>
     <ArchiveImportDialog ref="importDialog" :demo-origin="demoOrigin" :recorders="recorders" :default-recorder="defaultRecorder"
       :busy="busy" :can-save-to-disk="canSaveToDisk" :error="error && t(error.key, { status: error.status })"
       @cancel="cancelImport" @submit="submitRemote" />
 
-    <div v-if="source" class="archive-result">
+    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" />
+    <section v-if="source" class="archive-result" aria-labelledby="archive-channels-heading">
+      <h2 id="archive-channels-heading" class="field-label">{{ t('channels') }} ({{ source.archive.chains.length }})</h2>
       <template v-if="!source.archive.chains.length">
-        <p>{{ t('archive.empty') }}</p>
+        <p class="status-message" data-tone="neutral">{{ t('archive.empty') }}</p>
         <ExportDialog :formats="['lpr']" :create-file="exportOriginal" />
       </template>
       <ArchiveChannel v-for="chain in source.archive.chains" :key="`${revision}:${chain[0].offset}`"
         :recorder="sourceRecorder" :bounds="bounds" :chain="chain" :source="source" :dynamic-scale="dynamicScale"
         @collapse="(id, channels) => emit('collapse', id, channels)" />
-    </div>
+    </section>
   </section>
 </template>

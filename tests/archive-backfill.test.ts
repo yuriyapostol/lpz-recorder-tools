@@ -167,5 +167,23 @@ describe('archive backfill intervals', () => {
     expect(csv).toContain('break_before,recorded_at_utc')
     expect(csv).toContain(',"3","Flow","L",4,1,1970-01-01T00:00:00.000Z')
   })
+
+  it('keeps chronological order when a resumed archive request overlaps earlier live readings', () => {
+    const history = createLiveHistory()
+    history.append(2250, [channel], true)
+    history.append(3250, [channel], false)
+    history.append(90_250, [channel], true)
+    const segment = block(0, 90_000)
+    const archive = { dataOffset: 0, chains: [[segment]], blocks: [segment] }
+    history.addArchive(archivedReadings(archive, [channel], { start: 0, end: 90_000 }, 0).points, 0)
+
+    const view = history.view()
+    const points = view.points(view.options[0])
+    expect(points.map(point => point.time)).toEqual([...points].map(point => point.time).sort((a, b) => a - b))
+    expect(points.filter(point => point.source !== 'archive').map(point => point.time)).toEqual([2250, 3250, 90_250])
+    expect(points.map(point => point.time)).not.toContain(3000)
+    expect(points.at(-2)).toMatchObject({ time: 89_000, source: 'archive' })
+    expect(points.at(-1)).toMatchObject({ time: 90_250, breakBefore: false })
+  })
 })
 

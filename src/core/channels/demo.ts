@@ -2,11 +2,11 @@ import type { LiveChannel } from './live-channel'
 import type { PlotScale } from './plot'
 
 export const demoDevice = {
-  deviceType: 'LPZ Demo',
-  serialNumber: 'DEMO-0001',
+  deviceType: 'R10(L/M)',
+  serialNumber: 'D10001',
   manufacturedOn: '01/01/2026',
-  firmwareVersion: 'Demo 1.0',
-  deviceName: 'LPZ Recorder Tools Demo',
+  firmwareVersion: 'v2.4.7',
+  deviceName: 'R10 Demo',
 }
 
 export const demoChannels: (LiveChannel & { scale: PlotScale })[] = [
@@ -33,23 +33,47 @@ function drift(seconds: number, period: number, seed: number) {
   return 2 * transition(unitSample(index, seed), unitSample(index + 1, seed), seconds / period - index) - 1
 }
 
-const operatingLevels = [-.75, -.48, -.15, .2, .5, .8]
-function operatingLevel(index: number) {
-  return operatingLevels[Math.floor(unitSample(index, 193) * operatingLevels.length)]
+const hourSeconds = 3600
+const daySeconds = 24 * hourSeconds
+
+function loadWindow(time: number, start: number, end: number, rise: number, fall: number) {
+  return transition(0, 1, (time - start) / rise) - transition(0, 1, (time - end) / fall)
 }
 
-function load(seconds: number, responseSeconds: number) {
-  const stageSeconds = 190
-  const stage = Math.floor(seconds / stageSeconds)
-  const changeAt = stage * stageSeconds + 12 + 50 * unitSample(stage, 287)
-  return transition(operatingLevel(stage - 1), operatingLevel(stage), (seconds - changeAt) / responseSeconds)
+function dailyDemand(seconds: number) {
+  const day = Math.floor(seconds / daySeconds)
+  const hour = (seconds - day * daySeconds) / hourSeconds
+  const shift = .6 * (unitSample(day, 193) - .5)
+  const morning = .9 * loadWindow(hour, 5.5 + shift, 9.25 + shift, .85, 1.25)
+  const midday = .25 * loadWindow(hour, 11.75, 14, .75, .9)
+  const evening = 1.1 * loadWindow(hour, 16 + shift, 21.5 + shift, 1.1, 1.5)
+  return (morning + midday + evening) * (.85 + .3 * unitSample(day, 287))
+}
+
+function pumpCycle(seconds: number) {
+  const cycleSeconds = 52 * 60
+  const cycle = Math.floor(seconds / cycleSeconds)
+  const minutes = (seconds - cycle * cycleSeconds) / 60
+  const start = 3 + 5 * unitSample(cycle, 97)
+  return loadWindow(minutes, start, start + 19, 8, 10) * (.65 + .35 * unitSample(cycle, 71))
+}
+
+function valveAdjustment(seconds: number) {
+  const phase = 2 * Math.PI * (seconds / (7 * 60) + .24 * drift(seconds, 36 * 60, 211))
+  const amplitude = .86 + .14 * drift(seconds, 27 * 60, 389)
+  return amplitude * (Math.sin(phase) + .18 * Math.sin(2 * phase - .7))
 }
 
 const variationByChannel = new Map<string, (seconds: number) => number>([
-  ['1', seconds => 5.4 * load(seconds - 18, 100) + 1.3 * drift(seconds, 900, 31) + .12 * drift(seconds, 7, 83)],
-  ['2', seconds => 4.7 * load(seconds - 75, 125) + .9 * drift(seconds - 60, 900, 31) + .1 * drift(seconds, 9, 127)],
-  ['3', seconds => .32 * load(seconds, 8) + .09 * (load(seconds, 5) - load(seconds, 24)) + .022 * drift(seconds, 3, 59)],
-  ['4', seconds => 2.1 * load(seconds, 21) + .11 * drift(seconds, 17, 71) + .055 * drift(seconds, 4, 97)],
+  ['1', seconds => -5 + 15 * dailyDemand(seconds - 5 * 60) + 2.9 * pumpCycle(seconds - 4 * 60) +
+    3.2 * valveAdjustment(seconds - 52) + .8 * drift(seconds, 2 * hourSeconds, 31) + .09 * drift(seconds, 7, 83)],
+  ['2', seconds => -4 + 10 * dailyDemand(seconds - 21 * 60) + 2.45 * pumpCycle(seconds - 14 * 60) +
+    2.35 * valveAdjustment(seconds - 133) + .55 * drift(seconds - 14 * 60, 2 * hourSeconds, 31) +
+    .075 * drift(seconds, 9, 127)],
+  ['3', seconds => -.22 + .5 * dailyDemand(seconds) + .18 * pumpCycle(seconds) +
+    .145 * valveAdjustment(seconds) + .045 * drift(seconds, hourSeconds, 43) + .009 * drift(seconds, 3, 59)],
+  ['4', seconds => -2.6 + 5.8 * dailyDemand(seconds - 12) + 1.15 * pumpCycle(seconds - 8) +
+    .9 * valveAdjustment(seconds - 9) + .22 * drift(seconds, hourSeconds, 43) + .027 * drift(seconds, 4, 97)],
 ])
 
 // Vary only numeric readings, preserving precision.

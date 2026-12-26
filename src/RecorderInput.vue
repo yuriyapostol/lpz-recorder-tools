@@ -8,6 +8,7 @@ const props = defineProps<{
   value: string
   options: readonly { id?: string; origin: string; name: string }[]
   selectedId?: string
+  labelledBy?: string
   invalid?: boolean
   describedBy?: string
   disabled?: boolean
@@ -62,7 +63,8 @@ defineExpose({ close })
 
 <template>
   <div class="recorder-input">
-    <input :id="id" ref="input" :value="value" role="combobox" :aria-label="t('recorder')"
+    <input :id="id" ref="input" :value="value" role="combobox" :aria-labelledby="labelledBy"
+      :aria-label="labelledBy ? undefined : t('recorder')"
       :aria-controls="id + '-options'" :aria-expanded="expanded"
       :aria-activedescendant="active >= 0 ? id + '-option-' + active : undefined"
       :aria-invalid="invalid || undefined" :aria-describedby="describedBy" :disabled="disabled"

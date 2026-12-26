@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { dateFields } from './locales/date-format'
 import { resetMarkers, usePlotMarkers } from './plot-markers'
 import { orderedRange, plotExtrema, plotGridTimes, plotGridValues, plotScale, reduceLivePoints,
   type PlotPoint, type PlotPoints, type PlotScale } from './core/channels/plot'
@@ -85,7 +86,6 @@ const timeMarkers = computed(() => {
 })
 const numbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 6 }))
 const gridNumbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 15 }))
-const dateFields = { year: 'numeric', month: '2-digit', day: '2-digit' } as const
 const timeFields = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' } as const
 const dateFormats = computed(() => {
   // LPR stores wall-clock fields. Display those fields without shifting to the browser's zone.
@@ -471,6 +471,6 @@ watch([drawnPoints, valueScale, startTime, dateFormats, timeMarkers, highlight, 
         @pointerleave="leave" @pointercancel="cancelDrag" @keydown.esc="clearSelection"
         @keydown.left.prevent="pinBy(-1)" @keydown.right.prevent="pinBy(1)" />
     </div>
-    <p v-if="!selectedExtrema.length">{{ t('plot.empty') }}</p>
+    <p v-if="!selectedExtrema.length" class="status-message" data-tone="neutral">{{ t('plot.empty') }}</p>
   </div>
 </template>
