@@ -1,9 +1,11 @@
 body {
   margin: 1rem;
-  font: 1rem system-ui, sans-serif;
+  font: 1rem var(--app-font-family, system-ui, sans-serif);
   color: #172538;
   background: #f3f7fb;
 }
+
+input { font-family: inherit; }
 
 main {
   max-width: 64rem;

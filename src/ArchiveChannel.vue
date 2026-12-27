@@ -15,7 +15,7 @@ const props = defineProps<{
   chain: readonly LprBlock[]
   recorder?: { id?: string; collapsedChannels?: string[] }
   bounds?: { start: number; end: number }
-  source: { name: string; blob: Blob }
+  source: { name: string; blob: Blob; clockOffset?: number }
   dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
@@ -68,14 +68,15 @@ function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', sel
   <ChannelPanel :number="String(chain[0].channelId)" :name="chain.at(-1)?.channelName ?? ''" :recorder="recorder" archive-id
     @collapse="(id, channels) => emit('collapse', id, channels)">
     <template #actions="{ label, collapsed }">
-      <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" />
+      <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" :clock-offset="source.clockOffset" />
       <ExportDialog v-if="!collapsed" :formats="exportFormats" :channel-label="label"
         :selection="markers.selection" :create-file="exportArchive" />
     </template>
     <template #default="{ label }">
       <p v-if="channel?.unsupported" class="status-message" data-tone="warning" role="status">{{ t('archive.unsupported') }}</p>
       <p v-if="!channel" class="status-message" data-tone="error" role="alert">{{ t('archive.invalidSegment') }}</p>
-      <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :scale="scale" :label="label" recorder-clock />
+      <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :scale="scale" :label="label"
+        :recorder-clock="source.clockOffset === undefined" :clock-offset="source.clockOffset" />
     </template>
   </ChannelPanel>
 </template>

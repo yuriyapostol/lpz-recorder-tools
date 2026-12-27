@@ -6,7 +6,7 @@ import MaterialIcon from './MaterialIcon.vue'
 import { formatArchiveSeconds } from './core/archives/archive-time'
 import type { indexLprChannel } from './core/archives/lpr-channel'
 
-const props = defineProps<{ channel: ReturnType<typeof indexLprChannel>; label: string }>()
+const props = defineProps<{ channel: ReturnType<typeof indexLprChannel>; label: string; clockOffset?: number }>()
 const { t } = useI18n()
 const title = computed(() => `${t('archive.table')} — ${props.label}`)
 const dialog = ref<InstanceType<typeof Dialog>>()
@@ -49,8 +49,8 @@ function show() {
           </thead>
           <tbody>
             <tr v-for="interval in pageRows" :key="String(interval.startTimeMicroseconds)">
-              <td>{{ formatArchiveSeconds(interval.startTimeMicroseconds) }}</td>
-              <td>{{ formatArchiveSeconds(interval.endTimeMicroseconds) }}</td>
+              <td>{{ formatArchiveSeconds(interval.startTimeMicroseconds, clockOffset) }}</td>
+              <td>{{ formatArchiveSeconds(interval.endTimeMicroseconds, clockOffset) }}</td>
               <td class="channel-value">{{ interval.value ?? '—' }}</td>
               <td>{{ interval.unit }}</td>
             </tr>

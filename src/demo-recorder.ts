@@ -1,8 +1,10 @@
 import { demoArchive, demoArchiveBounds } from './api/adapters/demo-archive'
 import { RecorderError } from './api/recorder-error'
+import { localArchivePeriod, localDateTime } from './core/archives/local-period'
 import { downloadBlob } from './exporters/download'
 import { messages } from './locales/messages'
 import { loadRecorderPreferences, type InterfaceLanguage } from './storage/recorder-preferences'
+import './fonts.css'
 import './demo-pages.css'
 
 let locale: InterfaceLanguage = 'uk'
@@ -25,15 +27,16 @@ if (locale === 'en') {
   document.title = 'Demo archive · LPZ Recorder Tools'
   document.querySelector('h1')!.textContent = 'Download archive file'
   all.parentElement!.querySelector('span')!.textContent = 'All time'
-  selected.parentElement!.querySelector('span')!.textContent = 'Choose a time range'
   from.labels![0].textContent = labels.archive.from
   to.labels![0].textContent = labels.archive.to
   copy.value = labels.archive.copyArchive
 }
+selected.parentElement!.querySelector('span')!.textContent = locale === 'en'
+  ? 'Choose a range in local time' : 'Виберіть період за місцевим часом'
 
 const initial = demoArchiveBounds()
-from.value = initial.from
-to.value = initial.to
+from.value = localDateTime(Date.parse(initial.from + 'Z'))
+to.value = localDateTime(Date.parse(initial.to + 'Z'))
 
 function updateMode(useAll: boolean) {
   all.checked = useAll
@@ -51,7 +54,6 @@ copy.addEventListener('click', () => void saveArchive())
 
 async function saveArchive() {
   if (copy.disabled) return
-  const period = all.checked ? demoArchiveBounds() : { from: from.value, to: to.value }
   const controller = new AbortController()
   const cancel = () => controller.abort()
   window.addEventListener('pagehide', cancel, { once: true })
@@ -59,6 +61,12 @@ async function saveArchive() {
   error.textContent = ''
   status.textContent = labels.loading
   try {
+    let period = demoArchiveBounds()
+    if (!all.checked) {
+      const local = localArchivePeriod(from.value, to.value)
+      if (!local) throw new RecorderError('invalidPeriod')
+      period = { from: new Date(local.start).toISOString().slice(0, 19), to: new Date(local.end).toISOString().slice(0, 19) }
+    }
     const archive = demoArchive(period.from, period.to)
     if (fileSystem.showSaveFilePicker) {
       const file = await fileSystem.showSaveFilePicker({ suggestedName: archive.name })

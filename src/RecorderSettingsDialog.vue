@@ -64,7 +64,7 @@ defineExpose({ showModal, close: () => dialog.value?.close() })
 <template>
   <Dialog ref="dialog" :title="t('recorderSettings')" :submit-label="t('save')" :disabled="!address.trim()" @submit="save">
     <Input id="profile-address" v-model="address" :label="t('address')" :readonly="isDemo"
-      inputmode="url" autocomplete="off" spellcheck="false" autofocus
+      inputmode="url" autocomplete="off" spellcheck="false"
       :error="addressInvalid ? t('errors.invalidAddress') : undefined" @input="addressInvalid = false" />
     <Input id="profile-name" v-model="name" :label="t('recorderName')" :hint="t('optional')" maxlength="100" />
     <DurationInput id="profile-interval" v-model="interval" :label="t('refreshInterval')" />

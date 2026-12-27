@@ -6,6 +6,7 @@ export type RecorderErrorCode =
   | 'http'
   | 'invalidResponse'
   | 'invalidPeriod'
+  | 'archiveClock'
   | 'archiveTooLarge'
   | 'archiveWrite'
 

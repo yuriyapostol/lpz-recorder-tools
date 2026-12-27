@@ -13,6 +13,7 @@ const props = defineProps<{
   bounds?: { start: number; end: number }
   label: string
   recorderClock?: boolean
+  clockOffset?: number
   scale?: PlotScale
 }>()
 const { t, locale } = useI18n()
@@ -97,7 +98,7 @@ const dateFormats = computed(() => {
   }
 })
 function formatTime(time: number, format: keyof typeof dateFormats.value = 'full') {
-  const date = new Date(Math.round(time / 1000) * 1000)
+  const date = new Date((Math.round(time / 1000) - (props.clockOffset ?? 0)) * 1000)
   return Number.isFinite(date.getTime()) ? dateFormats.value[format].format(date) : '—'
 }
 function timeLabel(time: number) {
@@ -136,7 +137,9 @@ function draw() {
   if (start === undefined || end === undefined) return
   const duration = Math.max(1, end - start)
   const x = (time: number) => left + (time - start) / duration * (right - left)
-  const timeGrid = plotGridTimes({ start, end }, right - left, !props.recorderClock)
+  const clockOffset = (props.clockOffset ?? 0) * 1000
+  const timeGrid = plotGridTimes({ start: start - clockOffset, end: end - clockOffset }, right - left, !props.recorderClock)
+    .map(time => time + clockOffset)
 
   context.font = style.getPropertyValue('--plot-label-font').trim()
   context.textBaseline = 'middle'
@@ -436,6 +439,7 @@ onMounted(() => {
   observer = new ResizeObserver(draw)
   if (canvas.value) observer.observe(canvas.value)
   draw()
+  void document.fonts.ready.then(draw)
 })
 onUnmounted(() => {
   cancelDrag()

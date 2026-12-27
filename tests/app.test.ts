@@ -57,11 +57,14 @@ describe('recorder form', () => {
       expect(content).not.toContain('Скасувати')
       expect(content).toContain('type="submit"')
     }
-    expect(html.match(/type="datetime-local"/g)).toHaveLength(2)
+    expect(html.match(/class="date-time-trigger"/g)).toHaveLength(2)
+    expect(html.match(/class="date-time-picker" role="dialog"/g)).toHaveLength(2)
+    expect(html.match(/class="calendar-time"/g)).toHaveLength(2)
     const periodHint = html.match(/class="input-hint archive-period-hint"[^>]*>(Введіть період.*?)<\/p>/s)?.[1]
     expect(periodHint?.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim())
-      .toBe('Введіть період за годинником приладу. Наприклад, за попередню добу.')
-    expect(periodHint).toMatch(/<button[^>]*>за попередню добу<\/button>/)
+      .toBe('Введіть період за місцевим часом браузера. Наприклад, за останню годину, за останні 24 години, за вчора.')
+    expect([...periodHint!.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1]))
+      .toEqual(['останню годину', 'останні 24 години', 'вчора'])
     expect(html).toContain('<div class="field-label status-heading"><h2 id="archive-heading">Джерело архівних даних</h2></div>')
     const archiveHint = html.match(/<div class="archive-actions">[\s\S]*?<\/div><\/div><p class="status-message" data-tone="neutral" role="status">(.*?)<\/p>/s)?.[1]
     expect(archiveHint).toContain(messages.uk.archive.dropHint)

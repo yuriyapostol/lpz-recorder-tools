@@ -9,11 +9,15 @@ import RecorderSummary from './RecorderSummary.vue'
 import { providePlotMarkers, resetMarkers } from './plot-markers'
 import { demoArchive } from './api/adapters/demo-archive'
 import { archiveSizeLimit, recorderArchive } from './api/adapters/lpz-archive'
+import { probeRecorderClock } from './api/adapters/lpz-monitoring-archive'
 import { RecorderError } from './api/recorder-error'
 import { parseRecorderOrigin } from './api/recorder-origin'
 import { LprFormatError, parseLprArchive } from './parsers/lpr'
 import type { LprArchive } from './parsers/lpr'
 import { recorderDetailFields } from './locales/recorder-details'
+import { localDateTime } from './core/archives/local-period'
+import { archiveClockTime } from './core/channels/archive-backfill'
+import type { TimeRange } from './core/channels/plot'
 
 const props = defineProps<{
   recorders: readonly { origin: string; name: string; id?: string; collapsedChannels?: string[] }[]
@@ -33,6 +37,7 @@ const source = shallowRef<{
   downloadUrl: string
   kind: 'file' | 'recorder'
   recorderId?: string
+  clockOffset?: number
 }>()
 const revision = ref(0)
 const dragDepth = ref(0)
@@ -101,7 +106,7 @@ async function runImport(read: (signal: AbortSignal) => Promise<void>) {
 }
 
 async function openArchive(
-  blob: Blob, name: string, signal: AbortSignal, kind: 'file' | 'recorder', recorderId?: string,
+  blob: Blob, name: string, signal: AbortSignal, kind: 'file' | 'recorder', recorderId?: string, clockOffset?: number,
 ) {
   signal.throwIfAborted()
   if (blob.size > archiveSizeLimit) throw new RecorderError('archiveTooLarge')
@@ -112,7 +117,7 @@ async function openArchive(
   const previous = source.value
   resetMarkers(markers)
   revision.value++
-  source.value = { archive, name, blob, downloadUrl, kind, recorderId }
+  source.value = { archive, name, blob, downloadUrl, kind, recorderId, clockOffset }
   if (previous) URL.revokeObjectURL(previous.downloadUrl)
 }
 
@@ -132,26 +137,41 @@ function cancelImport() {
   error.value = undefined
 }
 
-function submitRemote(address: string, start: string, end: string, saveToDisk: boolean) {
+function submitRemote(address: string, period: TimeRange | { from: string; to: string }, saveToDisk: boolean) {
   const recorder = props.recorders.find(item => item.origin === address)
   void runImport(async (signal) => {
-    const request = address === props.demoOrigin
-      ? demoArchive(start, end)
-      : recorderArchive(parseRecorderOrigin(address), start, end)
-    if (saveToDisk && fileSystem.showSaveFilePicker) {
-      const file = await fileSystem.showSaveFilePicker({
-        suggestedName: request.name,
+    const origin = address === props.demoOrigin ? undefined : parseRecorderOrigin(address)
+    const transfer = (from: string, to: string) => origin ? recorderArchive(origin, from, to) : demoArchive(from, to)
+    const localPeriod = 'start' in period ? period : undefined
+    let clockOffset = origin ? undefined : 0
+    let request = 'from' in period ? transfer(period.from, period.to) : undefined
+    if (!origin && localPeriod) request = transfer(archiveClockTime(localPeriod.start, 0), archiveClockTime(localPeriod.end, 0))
+    const suggestedName = request?.name ?? (localPeriod
+      ? `archive-${localDateTime(localPeriod.start).replaceAll(':', '-')}.lpr` : 'archive.lpr')
+    // The file picker needs the activation from the submit click, before any network requests.
+    const file = saveToDisk && fileSystem.showSaveFilePicker
+      ? await fileSystem.showSaveFilePicker({
+        suggestedName,
         types: [{ description: 'LPR', accept: { 'application/octet-stream': ['.lpr'] } }],
       })
+      : undefined
+    signal.throwIfAborted()
+    if (origin && localPeriod) {
+      const { clock } = await probeRecorderClock(origin, signal)
       signal.throwIfAborted()
+      if (clock === undefined) throw new RecorderError('archiveClock')
+      clockOffset = clock
+      request = transfer(archiveClockTime(localPeriod.start, clock), archiveClockTime(localPeriod.end, clock))
+    }
+    if (!request) throw new RecorderError('invalidPeriod')
+    if (file) {
       await request.write(() => file.createWritable(), signal)
       savedName.value = file.name
-      importDialog.value?.close()
     } else {
       const blob = await request.read(signal)
-      await openArchive(blob, request.name, signal, 'recorder', recorder?.id)
-      importDialog.value?.close()
+      await openArchive(blob, request.name, signal, 'recorder', recorder?.id, clockOffset)
     }
+    importDialog.value?.close()
   })
 }
 

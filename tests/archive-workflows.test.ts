@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { archiveRequest, archiveSizeLimit, createReadArchive, createWriteArchive } from '../src/api/adapters/lpz-archive'
 import { parseLiveValue } from '../src/core/channels/plot'
+import { localArchivePeriod, localArchivePreset, localDateTime } from '../src/core/archives/local-period'
 import { archiveChannelCsv, archiveChannelJson } from '../src/exporters/archive'
 import { liveChannelFile } from '../src/exporters/live'
 import type { LprBlock } from '../src/parsers/lpr'
@@ -73,6 +74,18 @@ describe('archive request', () => {
     expect(write).not.toHaveBeenCalled()
     expect(abort).toHaveBeenCalledOnce()
   })
+})
+
+it('interprets archive form values in the browser timezone and resolves yesterday by local midnight', () => {
+  const start = new Date(2026, 2, 29, 0).getTime()
+  const end = new Date(2026, 2, 30, 0).getTime()
+  const now = new Date(2026, 2, 30, 12).getTime()
+  expect(localDateTime(start)).toBe('2026-03-29T00:00:00')
+  expect(localArchivePeriod('2026-03-29T00:00', '2026-03-30T00:00:00')).toEqual({ start, end })
+  expect(localArchivePreset(now, null)).toEqual({ start, end })
+  expect(localArchivePreset(now, 86_400)).toEqual({ start: now - 86_400_000, end: now })
+  expect(localArchivePeriod('2026-02-30T00:00:00', '2026-03-01T00:00:00')).toBeUndefined()
+  expect(localArchivePeriod('2026-03-30T00:00:00', '2026-03-29T00:00:00')).toBeUndefined()
 })
 
 it('keeps each archive interval and its metadata in CSV, with formula-safe labels', async () => {
