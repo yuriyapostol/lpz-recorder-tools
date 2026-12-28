@@ -202,8 +202,13 @@ export function createLiveHistory() {
   }
 
   function missingArchive(range: TimeRange, channels: readonly LiveChannel[]) {
-    return missingArchiveRanges(new Map([...archive].map(([key, segments]) => [key, segments.flat()])),
-      channels.map(liveChannelKey), range)
+    if (!channels.length) return []
+    const gaps = interruptions(range.start).filter(gap => gap.start < range.end)
+    if (!gaps.length) return []
+    const keys = channels.map(liveChannelKey)
+    const readings = new Map(keys.map(key => [key, archive.get(key)?.flat() ?? []]))
+    return gaps.flatMap(gap => missingArchiveRanges(readings, keys,
+      { start: gap.start, end: Math.min(gap.end, range.end) }))
   }
 
   return { append, view, addArchive, pruneArchive, interruptions, missingArchive, clearArchive: () => archive.clear() }

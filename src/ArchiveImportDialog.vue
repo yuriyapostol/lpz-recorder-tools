@@ -192,10 +192,12 @@ defineExpose({ showModal, close, open })
     </p>
     <p class="input-hint archive-period-hint archive-clock-status">
       <span>{{ t('archive.recorderTime') }} <span class="recorder-time-value">{{ recorderTime }}</span>.</span>
-      <button v-if="!isDemo && selectedRecorder.trim()" type="button" class="archive-period-example"
-        :disabled="busy || checking" @click="checkClock">
-        {{ t(checking ? 'loading' : 'archive.checkClock') }}
-      </button>
+      <span v-if="!isDemo && selectedRecorder.trim()">
+        <button type="button" class="archive-period-example"
+          :disabled="busy || checking" @click="checkClock">
+          {{ t(checking ? 'loading' : 'archive.checkClock') }}
+        </button><template v-if="!checking">.</template>
+      </span>
     </p>
     <Select :model-value="timeBasis" :label="t('archive.timeBasis')" :disabled="busy || checking"
       @update:model-value="switchTimeBasis">

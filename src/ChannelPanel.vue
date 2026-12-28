@@ -35,10 +35,11 @@ function toggle() {
 <template>
   <article class="channel-panel">
     <h3>
-      <button type="button" class="channel-toggle" :aria-expanded="!collapsed" :aria-controls="id" @click="toggle">
+      <button type="button" class="channel-toggle" :aria-label="label"
+        :aria-expanded="!collapsed" :aria-controls="id" @click="toggle">
         <MaterialIcon name="expand_more" />
-        <span>{{ name || t('name') }} <small v-if="numberLabel" class="plot-reading-label channel-number">{{ numberLabel }}</small></span>
       </button>
+      <span>{{ name || t('name') }} <small v-if="numberLabel" class="plot-reading-label channel-number">{{ numberLabel }}</small></span>
     </h3>
     <div class="channel-actions">
       <slot name="actions" :label="label" :collapsed="collapsed" />

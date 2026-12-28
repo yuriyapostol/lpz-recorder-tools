@@ -115,6 +115,12 @@ describe('archive backfill intervals', () => {
     expect(history.missingArchive({ start: 0, end: 10_000 }, [])).toEqual([])
     const view = history.view()
     expect(view.points(view.options[0]).map(point => point.time)).toEqual([0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 10_000])
+    history.append(11_000, [channel, other], false)
+    history.append(12_000, [channel, other], false)
+    expect(history.missingArchive({ start: 8000, end: 12_000 }, [channel])).toEqual([{ start: 8000, end: 10_000 }])
+    expect(history.missingArchive({ start: 10_000, end: 12_000 }, [channel])).toEqual([])
+    history.append(16_000, [channel, other], true)
+    expect(history.missingArchive({ start: 10_000, end: 16_000 }, [channel])).toEqual([{ start: 12_001, end: 16_000 }])
   })
 
   it('reads recorder metadata and rejects a stale or slow clock observation', () => {

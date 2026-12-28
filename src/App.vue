@@ -178,7 +178,6 @@ const monitoringStatusTone = computed(() => {
   if (state !== 'active') return connectionTones[state]
   const archiveMessage = backfillMessage.value
   if (archiveMessage === 'backfill.partial' || archiveMessage === 'backfill.incomplete') return 'warning'
-  if (archiveMessage === 'backfill.loading' || archiveMessage === 'backfill.pending') return 'info'
   return connectionTones[state]
 })
 const chartProfile = computed(() => {

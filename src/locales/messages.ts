@@ -77,7 +77,7 @@ export const messages = {
       timeBasis: 'Ввід часу',
       inputTimeLocal: 'Місцевий',
       inputTimeRecorder: 'Як на приладі',
-      checkClock: 'Перевірити час',
+      checkClock: 'Перевірити',
       switchUnavailable: 'Для перерахунку меж потрібна звірка годинників.',
       settings: 'Налаштування архівів приладу',
       correction: 'Корекція часу',
@@ -215,7 +215,7 @@ export const messages = {
       done: 'Archive readings added to charts.',
     },
     archive: {
-      checkClock: 'Check time',
+      checkClock: 'Check',
       switchUnavailable: 'Converting the period requires a clock check.',
       settings: 'Recorder archive settings',
       correction: 'Time correction',

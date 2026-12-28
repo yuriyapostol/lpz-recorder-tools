@@ -200,7 +200,7 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
   margin: .425rem 0 0;
   padding: .3rem .625rem;
   border-radius: .375rem;
-  background-color: color-mix(in srgb, var(--status-color) 10%, Canvas);
+  background-color: color-mix(in srgb, var(--status-tint, var(--status-color)) 10%, Canvas);
   color: var(--status-color);
   font-size: .9rem;
   overflow-wrap: anywhere;
@@ -209,8 +209,11 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
 .status-message time { font: inherit; }
 :is(.status-badge, .status-message)[data-tone="info"] { --status-color: light-dark(#175ba8, #8dbcff); }
 :is(.status-badge, .status-message)[data-tone="success"] { --status-color: light-dark(#187642, #62d794); }
-:is(.status-badge, .status-message)[data-tone="error"] { --status-color: light-dark(#a11, #ffa8a8); }
-.status-message[data-tone="warning"] { --status-color: light-dark(#805419, #f1be73); }
+:is(.status-badge, .status-message)[data-tone="error"] { --status-color: light-dark(#c90016, #ff7070); }
+.status-message[data-tone="warning"] {
+  --status-color: light-dark(#a43e00, #efa767);
+  --status-tint: light-dark(#c69800, #e3b62e);
+}
 .status-heading {
   display: flex;
   flex-wrap: wrap;
@@ -237,7 +240,17 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
 .recorder-detail-separator { margin-inline: .35em; }
 .recorder-summary + .live-chart { margin-top: 1rem; }
 .channel-panel + .channel-panel { margin-top: 1rem; }
-.channel-panel h3 { grid-area: 1 / 1; margin: 0; font-size: 1rem; }
+.channel-panel h3 {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
 .channel-toggle, .table-action, .export-action {
   display: flex;
   align-items: center;
@@ -250,14 +263,14 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
   line-height: 1.25;
   cursor: pointer;
 }
-.channel-toggle { width: 100%; font-weight: 650; overflow-wrap: anywhere; }
+.channel-toggle { flex: none; }
 .channel-number { margin-inline-start: .25rem; white-space: nowrap; }
 .channel-actions { grid-area: 1 / 3; display: flex; gap: .125rem; }
 .table-action, .export-action { justify-content: center; width: 2.25rem; height: 2.25rem; }
 .table-action:hover, .export-action:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
 .channel-content:not([hidden]), .series-plot { display: contents; }
 .plot-area, .channel-content > p, .series-plot > p { grid-column: 1 / -1; min-width: 0; }
-.channel-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
+.channel-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .series-plot canvas {
   display: block;
   width: 100%;
@@ -300,8 +313,7 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
 }
 @media (max-width: 34rem) {
   .channel-panel { column-gap: .375rem; padding-inline: .625rem; }
-  .channel-panel h3 { font-size: .9375rem; }
-  .channel-toggle { gap: .375rem; }
+  .channel-panel h3 { gap: .375rem; font-size: .9375rem; }
   .plot-metrics:has(.plot-reading:nth-child(2)) .plot-reading-value { flex-direction: column; align-items: center; gap: .25rem; }
 }
 @media (max-width: 28rem) {

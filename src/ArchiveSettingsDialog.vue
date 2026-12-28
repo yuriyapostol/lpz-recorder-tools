@@ -66,7 +66,7 @@ defineExpose({ show, close })
       <option value="local" :disabled="!localAvailable">{{ t('archive.inputTimeLocal') }}</option>
       <option value="recorder">{{ t('archive.inputTimeRecorder') }}</option>
     </Select>
-    <Input v-model="adjustment" :label="t('archive.correction')" placeholder="-02:00"
+    <Input v-model="adjustment" :label="t('archive.correction')" placeholder="00:00"
       :error="valid ? undefined : t('archive.invalidCorrection')" />
     <p class="input-hint">{{ t('archive.correctionHint') }}</p>
   </Dialog>

@@ -20,8 +20,9 @@ const { t, locale } = useI18n()
 const canvas = ref<HTMLCanvasElement>()
 const markers = usePlotMarkers()
 const hoverFraction = ref<number>()
-const plotInsets = { left: 16, right: 52, top: 35, bottom: 28 }
+const plotInsets = { left: 16, right: 60, top: 44, bottom: 28 }
 const timeLabelOffset = 15
+const valueLabelGap = 12
 const pointAt = (index: number) => index >= 0 ? props.points.at(index) : undefined
 const firstPoint = computed(() => pointAt(0))
 const lastPoint = computed(() => pointAt(props.points.length - 1))
@@ -201,7 +202,8 @@ function draw() {
     context.moveTo(left, y(value))
     context.lineTo(right, y(value))
     context.stroke()
-    context.fillText(gridNumbers.value.format(value), right + 6, y(value), plotInsets.right - 10)
+    context.fillText(gridNumbers.value.format(value), right + valueLabelGap, y(value),
+      plotInsets.right - valueLabelGap - 4)
   }
   context.setLineDash([])
   context.save()
@@ -267,50 +269,62 @@ function drawMarkers(
     const { kind, text } = sideMarkers[index]
     return kind === 'fixed' && text === pointer?.text ? undefined : label
   })
+  const pointerLabel = pointer && layoutPointerLabel(pointer, bounds, sideMarkers, labels)
+  const lineHeight = 16
+  const pointerLift = pointer && !pointerLabel ? lineHeight + 2 : 0
   context.save()
   context.textAlign = 'left'
   // The hover marker is first so solid markers cover it when they coincide.
   for (const { anchor, center, kind } of active) {
     const dashed = kind === 'hover'
+    const tip = markerTip - (dashed ? pointerLift : 0)
     context.strokeStyle = colors[kind]
     context.lineWidth = dashed ? 1 : 1.5
     context.setLineDash(dashed ? [5, 4] : [])
     context.beginPath()
     // Start at the bottom so the dashed marker ends there with a visible dash.
     context.moveTo(anchor, bottom + 5)
-    context.lineTo(anchor, markerTip)
+    context.lineTo(anchor, tip)
     context.stroke()
 
     context.setLineDash([])
     context.beginPath()
-    context.moveTo(center - markerHalfWidth, markerTip - 14)
-    context.lineTo(center + markerHalfWidth, markerTip - 14)
-    context.lineTo(center + markerHalfWidth, markerTip - 5)
-    context.lineTo(anchor, markerTip)
-    context.lineTo(center - markerHalfWidth, markerTip - 5)
+    context.moveTo(center - markerHalfWidth, tip - 14)
+    context.lineTo(center + markerHalfWidth, tip - 14)
+    context.lineTo(center + markerHalfWidth, tip - 5)
+    context.lineTo(anchor, tip)
+    context.lineTo(center - markerHalfWidth, tip - 5)
     context.closePath()
     context.fillStyle = dashed ? paper : colors[kind]
     context.fill()
-    if (dashed) context.stroke()
+    if (dashed) {
+      context.save()
+      context.clip()
+      // Keep a 1 px outline inside the same silhouette as the filled flags.
+      context.lineWidth = 2
+      context.stroke()
+      context.restore()
+    }
   }
 
-  const lineHeight = 13
-  const labelY = top - timeLabelOffset
+  const labelY = markerTip - 9.5
+  context.textBaseline = 'alphabetic'
   const paintLabel = (text: string, label: { left: number; right: number }, y: number) => {
     const width = label.right - label.left
+    const { actualBoundingBoxAscent, actualBoundingBoxDescent } = context.measureText(text)
+    const baseline = y + (actualBoundingBoxAscent - actualBoundingBoxDescent) / 2
     context.fillStyle = paper
     context.fillRect(label.left - 2, y - lineHeight / 2, width + 4, lineHeight)
     context.fillStyle = '#000'
-    context.fillText(text, label.left, y, width)
+    context.fillText(text, label.left, baseline, width)
   }
   sideMarkers.forEach(({ text }, index) => {
     const label = labels[index]
     if (label) paintLabel(text, label, labelY)
   })
   if (pointer) {
-    const label = layoutPointerLabel(pointer, bounds, sideMarkers, labels)
-    paintLabel(pointer.text, label ?? centeredPlotLabel(pointer.center, pointer.width, bounds),
-      label ? labelY : labelY - lineHeight - 2)
+    const label = pointerLabel ?? layoutPointerLabel(pointer, bounds, [], [])
+    paintLabel(pointer.text, label ?? centeredPlotLabel(pointer.center, pointer.width, bounds), labelY - pointerLift)
   }
   context.restore()
 }
