@@ -11,4 +11,5 @@ const i18n = createI18n({
   messages,
 })
 
-createApp(App).use(i18n).mount('#app')
+const root = document.querySelector<HTMLElement>('#app')!
+createApp(App, { demoHttp: root.dataset.demoTransport === 'http' }).use(i18n).mount(root)

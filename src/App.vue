@@ -9,11 +9,12 @@ import RecorderSettingsDialog from './RecorderSettingsDialog.vue'
 import RecorderInput from './RecorderInput.vue'
 import RecorderSummary from './RecorderSummary.vue'
 import MaterialIcon from './MaterialIcon.vue'
+import StatusMessage from './StatusMessage.vue'
 import { demoArchive } from './api/adapters/demo-archive'
 import { probeRecorderClock, readMonitoringArchive } from './api/adapters/lpz-monitoring-archive'
 import { readLiveChannels } from './api/adapters/lpz-live'
 import { RecorderError } from './api/recorder-error'
-import { parseRecorderOrigin } from './api/recorder-origin'
+import { parseRecorderAddress, recorderAddress } from './api/recorder-address'
 import { createFetchJson } from './api/transports/fetch-json'
 import { archivedReadings, archiveClockTime, createBackfillQueue, liveChannelKey } from './core/channels/archive-backfill'
 import type { BackfillCoverage } from './core/channels/archive-backfill'
@@ -44,6 +45,7 @@ interface Snapshot {
   channels: LiveChannel[]
 }
 
+const props = defineProps<{ demoHttp?: boolean }>()
 const { t, locale } = useI18n()
 const languages = { uk: 'UA', en: 'EN' }
 const sections = { live: 'liveView', archive: 'archive.heading' } as const
@@ -56,6 +58,8 @@ const profiles = shallowRef<RecorderProfile[]>([])
 const selectedId = ref('')
 const address = ref('')
 const isDemo = computed(() => address.value.trim() === demo.value.origin)
+const simulatedDemoOrigin = computed(() => props.demoHttp ? undefined : demo.value.origin)
+const isSimulatedDemo = computed(() => isDemo.value && !props.demoHttp)
 const recorderInput = ref<InstanceType<typeof RecorderInput>>()
 const monitoring = ref(false)
 const view = ref<'live' | 'archive'>('live')
@@ -110,8 +114,8 @@ const orderedProfiles = computed(() =>
 const options = computed(() => [{ ...demo.value, name: demo.value.name || t('demo') }, ...orderedProfiles.value])
 const archiveDefaultRecorder = computed(() => {
   if (isDemo.value) return demo.value.origin
-  if (activeOrigin.value) return activeOrigin.value.origin
-  try { return parseRecorderOrigin(address.value).origin } catch { return '' }
+  if (activeOrigin.value) return recorderAddress(activeOrigin.value)
+  try { return recorderAddress(parseRecorderAddress(address.value)) } catch { return '' }
 })
 const archiveRecorders = computed(() => {
   const preferred = archiveDefaultRecorder.value
@@ -123,7 +127,7 @@ const selectedProfile = computed(() => isDemo.value ? demo.value : profiles.valu
 const recorderTitle = computed(() => {
   if (!snapshot.value) return
   return selectedProfile.value?.name || recorderMetadata.value?.deviceName ||
-    selectedProfile.value?.origin || activeOrigin.value?.origin
+    selectedProfile.value?.origin || (activeOrigin.value && recorderAddress(activeOrigin.value))
 })
 const recorderDetails = computed(() =>
   snapshot.value ? recorderDetailFields(recorderMetadata.value, recorderTitle.value, locale.value) : [],
@@ -158,27 +162,28 @@ const backfillMessage = computed(() => {
   if (unavailable && backfillFinishedRecently.value) return received ? 'backfill.partial' : 'backfill.incomplete'
   if (received && backfillFinishedRecently.value) return 'backfill.done'
 })
-const monitoringStatus = computed(() => {
-  if (monitoring.value && !visible.value) return t('pausedHidden')
+const readFailure = computed(() => {
   const failure = error.value
-  if (failure && failure.code !== 'invalidAddress' && (monitoring.value || !snapshot.value)) {
-    const message = t(`errors.${failure.code}`, { status: failure.status })
-    return monitoring.value ? `${message} ${t('retrying')}` : message
+  if (failure && failure.code !== 'invalidAddress' &&
+    (monitoring.value ? visible.value : !snapshot.value)) {
+    return t(`errors.${failure.code}`, { status: failure.status })
   }
-  if (!monitoring.value) {
-    if (snapshot.value) return t('paused')
-    if (showRecorderHint.value) return t('monitoring.recorderHint')
-    return ''
-  }
-  if (!snapshot.value) return t('loading')
-  return backfillMessage.value ? t(backfillMessage.value) : ''
 })
-const monitoringStatusTone = computed(() => {
-  const state = connectionState.value
-  if (state !== 'active') return connectionTones[state]
-  const archiveMessage = backfillMessage.value
-  if (archiveMessage === 'backfill.partial' || archiveMessage === 'backfill.incomplete') return 'warning'
-  return connectionTones[state]
+const monitoringStatus = computed(() => {
+  if (monitoring.value && !visible.value) return { text: t('pausedHidden'), tone: 'neutral' } as const
+  if (readFailure.value) return
+  if (!monitoring.value) {
+    if (snapshot.value) return { text: t('paused'), tone: 'neutral' } as const
+    if (showRecorderHint.value) return { text: t('monitoring.recorderHint'), tone: 'neutral' } as const
+    return
+  }
+  if (!snapshot.value) return { text: t('loading'), tone: 'info' } as const
+  const message = backfillMessage.value
+  if (!message) return
+  if (message === 'backfill.partial' || message === 'backfill.incomplete') {
+    return { text: t(message), tone: 'warning' } as const
+  }
+  return { text: t(message), tone: message === 'backfill.done' ? 'success' : 'info' } as const
 })
 const chartProfile = computed(() => {
   const profile = selectedProfile.value
@@ -350,7 +355,7 @@ async function readBackfill() {
   let remainingBackfill: { start: number; end: number }[] | undefined
   let result: BackfillCoverage | 'error' | 'canceled' | 'clock' = 'error'
   try {
-    const demoMode = isDemo.value
+    const demoMode = isSimulatedDemo.value
     if (!demoMode && recorderClock.value === undefined) {
       const observed = await probeRecorderClock(origin, signal)
       signal.throwIfAborted()
@@ -392,14 +397,14 @@ async function readBackfill() {
     remainingBackfill = missing
   } catch {
     if (signal.aborted) result = 'canceled'
-    else if (!isDemo.value) recorderClock.value = undefined
+    else if (!isSimulatedDemo.value) recorderClock.value = undefined
   } finally {
     const finishedAt = Date.now()
     queue.finish(range, result === 'clock' ? 'canceled' : result, finishedAt, remainingBackfill)
     if (queue === backfill) {
       if (result === 'error' || result === 'clock') backfillFailures += 1
       else if (result !== 'canceled') backfillFailures = 0
-      if (backfillFailures >= 3 && !isDemo.value && recorderClock.value === undefined) clockUnavailable.value = true
+      if (backfillFailures >= 3 && !isSimulatedDemo.value && recorderClock.value === undefined) clockUnavailable.value = true
       const delay = clockUnavailable.value ? 300_000 : backfillFailures ? Math.min(20_000 * backfillFailures, 60_000) : 3000
       nextBackfillAt = finishedAt + delay
     }
@@ -418,7 +423,7 @@ async function readBackfill() {
 function updateAddress(value: string, chosenId?: string) {
   let normalized = value.trim()
   if (normalized !== demo.value.origin) {
-    try { normalized = parseRecorderOrigin(value).origin } catch { /* Keep incomplete input. */ }
+    try { normalized = recorderAddress(parseRecorderAddress(value)) } catch { /* Keep incomplete input. */ }
   }
   const profile = options.value.find(item => chosenId ? item.id === chosenId : item.origin === normalized)
   if (value !== address.value) clearReadings()
@@ -483,7 +488,7 @@ function saveProfile(settings: Omit<RecorderProfile, 'id'>, dynamicScale: boolea
       id: previous?.id ?? crypto.randomUUID(),
     }
     if (!persistProfile(profile)) return
-    if (activeOrigin.value?.origin !== profile.origin) clearReadings()
+    if (!activeOrigin.value || recorderAddress(activeOrigin.value) !== profile.origin) clearReadings()
   }
   dynamicPlotScale.value = dynamicScale
   profileDialog.value?.close()
@@ -508,18 +513,19 @@ function toggleMonitoring() {
   }
   let origin: URL
   try {
-    origin = isDemo.value ? new URL(demo.value.origin) : parseRecorderOrigin(address.value)
+    origin = isDemo.value ? new URL(demo.value.origin) : parseRecorderAddress(address.value)
   } catch (failure) {
     if (!(failure instanceof RecorderError)) throw failure
     error.value = failure
     return
   }
   if (!isDemo.value) {
-    const existing = selectedProfile.value?.origin === origin.origin
+    const baseAddress = recorderAddress(origin)
+    const existing = selectedProfile.value?.origin === baseAddress
       ? selectedProfile.value
-      : profiles.value.find(profile => profile.origin === origin.origin)
+      : profiles.value.find(profile => profile.origin === baseAddress)
     persistProfile(existing ?? {
-      id: crypto.randomUUID(), name: '', origin: origin.origin, refreshIntervalSeconds: liveIntervalSeconds,
+      id: crypto.randomUUID(), name: '', origin: baseAddress, refreshIntervalSeconds: liveIntervalSeconds,
     })
   }
   error.value = undefined
@@ -533,7 +539,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
   if (!origin) return false
 
   try {
-    const channels = await readLiveChannels(origin, isDemo.value ? async () => demoChannelResponse(Date.now()) : readJson, signal)
+    const channels = await readLiveChannels(origin, isSimulatedDemo.value ? async () => demoChannelResponse(Date.now()) : readJson, signal)
     if (signal.aborted) return false
     const receivedAt = new Date()
     const previous = snapshot.value?.receivedAt.getTime()
@@ -612,27 +618,29 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
             <MaterialIcon name="settings" />
           </button>
         </div>
-        <p v-if="snapshot || monitoringStatus" id="monitoring-status" class="status-message" :data-tone="monitoringStatusTone">
-          <time v-if="snapshot" :datetime="snapshot.receivedAt.toISOString()">{{ t('lastRead', { time: receivedTime }) }}</time>
-          <span v-if="monitoringStatus" role="status">{{ snapshot ? ' ' : '' }}{{ monitoringStatus }}</span>
-        </p>
-        <p v-if="addressInvalid" id="read-error" class="status-message" data-tone="error" role="alert">
-          {{ t('errors.invalidAddress') }}
-        </p>
+        <div v-if="snapshot || monitoringStatus || readFailure || addressInvalid || storageIssue" class="status-messages">
+          <StatusMessage v-if="snapshot" tone="success" :datetime="snapshot.receivedAt.toISOString()"
+            :text="t('lastRead', { time: receivedTime })" />
+          <StatusMessage v-if="monitoringStatus" id="monitoring-status" role="status"
+            :tone="monitoringStatus.tone" :text="monitoringStatus.text" />
+          <StatusMessage v-if="readFailure" tone="error" role="alert" :text="readFailure" />
+          <StatusMessage v-if="readFailure && monitoring" tone="info" role="status" :text="t('retrying')" />
+          <StatusMessage v-if="addressInvalid" id="read-error" tone="error" role="alert" :text="t('errors.invalidAddress')" />
+          <StatusMessage v-if="storageIssue" tone="warning" role="alert" :text="t('storageIssue')" />
+        </div>
       </div>
-      <p v-if="storageIssue" class="status-message" data-tone="warning" role="alert">{{ t('storageIssue') }}</p>
     </form>
 
     <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
       :is-demo="isDemo" :storage-issue="storageIssue" :dynamic-scale="dynamicPlotScale" @save="saveProfile" @remove="deleteProfile" />
 
-    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" :clock-offset="isDemo ? 0 : recorderClock" />
+    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" :clock-offset="isSimulatedDemo ? 0 : recorderClock" />
     <LiveChart :key="selectedId" :dynamic-scale="dynamicPlotScale" :scales="channelScales"
       :history="history" :seconds="periodSeconds" :recorder="chartProfile" :snapshot="snapshot"
       @collapse="saveCollapsedChannels" />
     </div>
     <ArchiveView v-show="view === 'archive'" :dynamic-scale="dynamicPlotScale"
-      :demo-origin="demo.origin" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder"
+      :simulated-demo-origin="simulatedDemoOrigin" :recorders="archiveRecorders" :default-recorder="archiveDefaultRecorder"
       @collapse="saveCollapsedChannels" />
   </main>
   <footer class="app-footer">

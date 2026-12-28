@@ -7,12 +7,13 @@ import ArchiveChannel from './ArchiveChannel.vue'
 import MaterialIcon from './MaterialIcon.vue'
 import ArchiveSettingsDialog from './ArchiveSettingsDialog.vue'
 import RecorderSummary from './RecorderSummary.vue'
+import StatusMessage from './StatusMessage.vue'
 import { providePlotMarkers, resetMarkers } from './plot-markers'
 import { demoArchive } from './api/adapters/demo-archive'
 import { archiveSizeLimit, recorderArchive } from './api/adapters/lpz-archive'
 import { probeRecorderClock } from './api/adapters/lpz-monitoring-archive'
 import { RecorderError } from './api/recorder-error'
-import { parseRecorderOrigin } from './api/recorder-origin'
+import { parseRecorderAddress } from './api/recorder-address'
 import { LprFormatError, parseLprArchive } from './parsers/lpr'
 import type { LprArchive, LprRecorderMetadata } from './parsers/lpr'
 import { recorderDetailFields } from './locales/recorder-details'
@@ -27,7 +28,7 @@ import { loadArchiveTimeSettings, storeArchiveTimeSettings, type ArchiveTimeBasi
 const props = defineProps<{
   recorders: readonly { origin: string; name: string; id?: string; collapsedChannels?: string[] }[]
   defaultRecorder: string
-  demoOrigin: string
+  simulatedDemoOrigin?: string
   dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
@@ -197,7 +198,7 @@ function submitRemote(address: string, period: TimeRange | { from: string; to: s
   const startedAt = Date.now()
   const recorder = props.recorders.find(item => item.origin === address)
   void runImport(async (signal) => {
-    const origin = address === props.demoOrigin ? undefined : parseRecorderOrigin(address)
+    const origin = address === props.simulatedDemoOrigin ? undefined : parseRecorderAddress(address)
     const transfer = (from: string, to: string) => origin ? recorderArchive(origin, from, to) : demoArchive(from, to)
     const localPeriod = 'start' in period ? period : undefined
     let clockOffset = origin ? observation?.clock : 0
@@ -304,14 +305,15 @@ function exportOriginal() {
         <button type="button" :disabled="busy" @click="showRemoteImport">{{ t('archive.read') }}</button>
       </div>
     </div>
-    <p class="status-message" :data-tone="source ? 'success' : 'neutral'" role="status">{{ sourceMessage }}</p>
-    <p v-if="busy && !importDialog?.open" class="status-message" data-tone="info" role="status">{{ t('loading') }}</p>
-    <p v-else-if="error && !importDialog?.open" class="status-message" data-tone="error" role="alert">
-      {{ t(error.key, { status: error.status }) }}
-    </p>
-    <p v-else-if="savedName" class="status-message" data-tone="success" role="status">{{ t('archive.saved', { name: savedName }) }}</p>
-    <p v-if="archiveStorageIssue" class="status-message" data-tone="warning" role="alert">{{ t('storageIssue') }}</p>
-    <ArchiveImportDialog :preferred-time="preferredArchiveTime" ref="importDialog" :demo-origin="demoOrigin" :recorders="recorders" :default-recorder="defaultRecorder"
+    <div class="status-messages">
+      <StatusMessage :tone="source ? 'success' : 'neutral'" role="status" :text="sourceMessage" />
+      <StatusMessage v-if="busy && !importDialog?.open" tone="info" role="status" :text="t('loading')" />
+      <StatusMessage v-else-if="error && !importDialog?.open" tone="error" role="alert"
+        :text="t(error.key, { status: error.status })" />
+      <StatusMessage v-else-if="savedName" tone="success" role="status" :text="t('archive.saved', { name: savedName })" />
+      <StatusMessage v-if="archiveStorageIssue" tone="warning" role="alert" :text="t('storageIssue')" />
+    </div>
+    <ArchiveImportDialog :preferred-time="preferredArchiveTime" ref="importDialog" :simulated-demo-origin="simulatedDemoOrigin" :recorders="recorders" :default-recorder="defaultRecorder"
       :busy="busy" :can-save-to-disk="canSaveToDisk" :error="error && t(error.key, { status: error.status })"
       @cancel="cancelImport" @submit="submitRemote" />
 

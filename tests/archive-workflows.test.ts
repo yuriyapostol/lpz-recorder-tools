@@ -2,6 +2,7 @@ import { manualArchiveClockOffset } from '../src/core/archives/archive-time'
 import { archiveRequestTimeFromName, receivedArchiveName } from '../src/core/archives/archive-name'
 import { describe, expect, it, vi } from 'vitest'
 import { archiveRequest, archiveSizeLimit, createReadArchive, createWriteArchive } from '../src/api/adapters/lpz-archive'
+import { parseRecorderAddress } from '../src/api/recorder-address'
 import { parseLiveValue } from '../src/core/channels/plot'
 import { localArchivePeriod, localArchivePreset, localDateTime } from '../src/core/archives/local-period'
 import { archiveChannelCsv, archiveChannelJson } from '../src/exporters/archive'
@@ -13,12 +14,13 @@ describe('archive request', () => {
   const start = '2024-02-29T15:00'
   const end = '2024-02-29T15:05:00'
 
-  it('requests exactly the selected recorder period with a single read', async () => {
+  it.each(['', '/recorders/one'])('requests exactly the selected period under the recorder base %j', async (path) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response('LPZP'))
-    const archive = await createReadArchive(fetcher)(origin, start, end)
+    const base = parseRecorderAddress(`http://recorder.test:8080${path}`)
+    const archive = await createReadArchive(fetcher)(base, start, end)
     expect(fetcher).toHaveBeenCalledOnce()
     const [url, options] = fetcher.mock.calls[0]
-    expect(String(url)).toBe('http://recorder.test:8080/archive+choose_2024-02-29T15:00:00_2024-02-29T15:05:00')
+    expect(String(url)).toBe(`http://recorder.test:8080${path}/archive+choose_2024-02-29T15:00:00_2024-02-29T15:05:00`)
     expect(options).toMatchObject({ method: 'GET', mode: 'cors', credentials: 'omit', redirect: 'error' })
     expect(await archive.blob.text()).toBe('LPZP')
   })

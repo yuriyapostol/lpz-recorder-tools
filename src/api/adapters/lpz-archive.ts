@@ -27,7 +27,7 @@ export function archivePeriod(from: string, to: string) {
 
 export function archiveRequest(origin: URL, from: string, to: string) {
   const { start, end, name } = archivePeriod(from, to)
-  return { url: new URL(`/archive+choose_${start.text}_${end.text}`, origin), name }
+  return { url: new URL(`archive+choose_${start.text}_${end.text}`, origin), name }
 }
 
 export function recorderArchive(origin: URL, from: string, to: string, fetcher?: typeof fetch) {

@@ -5,7 +5,7 @@ import Dialog from './Dialog.vue'
 import Input from './Input.vue'
 import DurationInput from './DurationInput.vue'
 import PlotScaleToggle from './PlotScaleToggle.vue'
-import { parseRecorderOrigin } from './api/recorder-origin'
+import { parseRecorderAddress, recorderAddress } from './api/recorder-address'
 import { RecorderError } from './api/recorder-error'
 import { defaultPeriodSeconds, duration, toSeconds } from './core/channels/duration'
 import { liveIntervalSeconds } from './core/channels/live-polling'
@@ -45,7 +45,7 @@ function save() {
   let origin = props.address
   if (!props.isDemo) {
     try {
-      origin = parseRecorderOrigin(address.value).origin
+      origin = recorderAddress(parseRecorderAddress(address.value))
     } catch (failure) {
       if (!(failure instanceof RecorderError)) throw failure
       addressInvalid.value = true
