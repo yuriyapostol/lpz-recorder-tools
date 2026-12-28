@@ -136,7 +136,7 @@ nav.header-switch [aria-current="page"] {
 .archive-source.dragging { border-color: Highlight; background: color-mix(in srgb, Highlight 12%, Canvas); }
 .archive-current {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: .5rem;
   margin-bottom: .125rem;
   overflow-wrap: anywhere;
@@ -145,7 +145,7 @@ nav.header-switch [aria-current="page"] {
 .archive-current a { width: fit-content; color: LinkText; font-weight: 400; text-underline-offset: .18em; }
 .archive-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .archive-actions [hidden] { display: none; }
-.archive-result p { margin: 0; }
+.archive-result p:not(:where(dialog p)) { margin: 0; }
 .archive-result { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 1rem; }
 .plot-scale-toggle {
   display: grid;
@@ -324,6 +324,7 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
   place-items: center;
   align-self: stretch;
   inline-size: 2.5rem;
+  min-block-size: calc(1lh + 1rem + 2px);
   padding: 0;
 }
 .recorder-input input { padding-right: 2.5rem; }
@@ -412,7 +413,7 @@ dialog form { position: relative; padding: 1.25rem; }
 dialog::backdrop { background: rgb(0 0 0 / 30%); }
 dialog .row { justify-content: flex-start; border: 0; padding: 0; }
 dialog select { width: 100%; }
-.export-channel { margin-top: .125rem; line-height: 1.25; overflow-wrap: anywhere; }
+.dialog-context { margin: .5rem 0; line-height: 1.25; overflow-wrap: anywhere; }
 .export-scope {
   display: flex;
   gap: .875rem;
@@ -447,3 +448,16 @@ tbody th { font-weight: 400; }
   .row > button { flex: auto; }
   dialog .row > button { flex: none; }
 }
+
+.archive-file-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; }
+.archive-file-size { font-size: .875rem; white-space: nowrap; }
+.archive-file-details {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1rem;
+  row-gap: .25rem;
+  margin-top: .25rem;
+  font-size: .875rem;
+}
+.archive-settings-action { align-self: start; }
+.archive-settings-action svg { margin: 0; }

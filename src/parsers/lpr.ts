@@ -35,6 +35,7 @@ export interface LprRecorderMetadata {
 
 export interface LprArchive {
   readonly dataOffset: number
+  readonly copiedAtSeconds?: number
   readonly recorder?: LprRecorderMetadata
   readonly blocks: readonly LprBlock[]
   readonly chains: readonly (readonly LprBlock[])[]
@@ -75,7 +76,7 @@ export function readLprHeader(bytes: Uint8Array) {
 
 /** Reads the observed LPZP block layout. Payload reads borrow the input bytes. */
 export function parseLprArchive(bytes: Uint8Array): LprArchive {
-  const { dataOffset, deviceName, deviceType, serialNumber, manufacturedOn, firmwareVersion } = readLprHeader(bytes)
+  const { dataOffset, copiedAtSeconds, deviceName, deviceType, serialNumber, manufacturedOn, firmwareVersion } = readLprHeader(bytes)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   if (
     dataOffset < BLOCK_SIZE ||
@@ -133,7 +134,7 @@ export function parseLprArchive(bytes: Uint8Array): LprArchive {
   }
 
   const recorder = { deviceName, deviceType, serialNumber, manufacturedOn, firmwareVersion }
-  return { dataOffset, blocks, chains, recorder: Object.values(recorder).some(Boolean) ? recorder : undefined }
+  return { dataOffset, copiedAtSeconds, blocks, chains, recorder: Object.values(recorder).some(Boolean) ? recorder : undefined }
 }
 
 function readBlock(bytes: Uint8Array, view: DataView, offset: number): LprBlock {

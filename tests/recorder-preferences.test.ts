@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   loadDemoProfile,
+  loadArchiveTimeSettings,
+  storeArchiveTimeSettings,
   storeDemoProfile,
   loadRecorderPreferences,
   loadChannelScales,
@@ -25,6 +27,18 @@ class MemoryStorage implements Storage {
 }
 
 describe('recorder preferences', () => {
+  it('keys archive time settings by recorder type and serial number', () => {
+    const storage = new MemoryStorage()
+    const recorder = { deviceType: 'R10L', serialNumber: 'TEST-1' }
+    expect(loadArchiveTimeSettings(storage, recorder)).toBeUndefined()
+    storeArchiveTimeSettings(storage, { time: 'local', correction: -7200 }, recorder)
+    expect(loadArchiveTimeSettings(storage, { ...recorder })).toEqual({ time: 'local', correction: -7200 })
+    expect(loadArchiveTimeSettings(storage, { ...recorder, serialNumber: 'TEST-2' })).toBeUndefined()
+    expect(loadArchiveTimeSettings(storage, { ...recorder, deviceType: 'R10M' })).toBeUndefined()
+    storeArchiveTimeSettings(storage, { time: 'recorder' }, { serialNumber: recorder.serialNumber })
+    expect(storage.length).toBe(1)
+  })
+
   it('restores plot scales only for the original recorder and remembers the dynamic mode', () => {
     const storage = new MemoryStorage()
     const profile = { id: 'one', name: '', origin: 'http://one.test' }

@@ -7,7 +7,7 @@ import ExportDialog from './ExportDialog.vue'
 import SeriesPlot from './SeriesPlot.vue'
 import { indexLprChannel } from './core/archives/lpr-channel'
 import type { TimeRange } from './core/channels/plot'
-import { archiveChannelCsv, archiveChannelJson } from './exporters/archive'
+import { archiveChannelCsv, archiveChannelJson, type ArchiveExportTime } from './exporters/archive'
 import type { LprBlock } from './parsers/lpr'
 import { usePlotMarkers } from './plot-markers'
 
@@ -16,11 +16,13 @@ const props = defineProps<{
   recorder?: { id?: string; collapsedChannels?: string[] }
   bounds?: { start: number; end: number }
   source: { name: string; blob: Blob; clockOffset?: number }
+  displayTime: 'local' | 'recorder'
   dynamicScale?: boolean
 }>()
 const emit = defineEmits<{ collapse: [id: string, channels: string[]] }>()
 const { t } = useI18n()
 const markers = usePlotMarkers()
+const displayOffset = computed(() => props.displayTime === 'local' ? props.source.clockOffset : undefined)
 const channel = computed(() => {
   try { return indexLprChannel(props.chain) } catch { return undefined }
 })
@@ -54,12 +56,15 @@ const scale = computed(() => {
   if (minimum < maximum) return { minimum, maximum }
 })
 
-function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', selection?: TimeRange) {
+function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', selection?: TimeRange, time: ArchiveExportTime = 'recorder') {
   if (format === 'lpr') return { blob: props.source.blob, name: props.source.name }
   const channel = props.chain[0]
   if (!channel) return
   const name = props.source.name.replace(/\.lpr$/i, '')
-  const blob = format === 'csv' ? archiveChannelCsv(props.chain, separator, selection) : archiveChannelJson(props.chain, selection)
+  const clock = { time, offset: props.source.clockOffset }
+  const blob = format === 'csv'
+    ? archiveChannelCsv(props.chain, separator, selection, clock)
+    : archiveChannelJson(props.chain, selection, clock)
   return { blob, name: `${name}-${channel.channelId}.${format}` }
 }
 </script>
@@ -68,15 +73,16 @@ function exportArchive(format: 'csv' | 'json' | 'lpr', separator: ',' | ';', sel
   <ChannelPanel :number="String(chain[0].channelId)" :name="chain.at(-1)?.channelName ?? ''" :recorder="recorder" archive-id
     @collapse="(id, channels) => emit('collapse', id, channels)">
     <template #actions="{ label, collapsed }">
-      <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" :clock-offset="source.clockOffset" />
+      <ArchiveTableDialog v-if="channel?.length" :channel="channel" :label="label" :clock-offset="displayOffset" />
       <ExportDialog v-if="!collapsed" :formats="exportFormats" :channel-label="label"
+        :archive-time="displayTime" :local-time-available="source.clockOffset !== undefined"
         :selection="markers.selection" :create-file="exportArchive" />
     </template>
     <template #default="{ label }">
       <p v-if="channel?.unsupported" class="status-message" data-tone="warning" role="status">{{ t('archive.unsupported') }}</p>
       <p v-if="!channel" class="status-message" data-tone="error" role="alert">{{ t('archive.invalidSegment') }}</p>
       <SeriesPlot v-else-if="points.length" :bounds="bounds" :points="points" :scale="scale" :label="label"
-        :recorder-clock="source.clockOffset === undefined" :clock-offset="source.clockOffset" />
+        :recorder-clock="displayOffset === undefined" :clock-offset="displayOffset" />
     </template>
   </ChannelPanel>
 </template>

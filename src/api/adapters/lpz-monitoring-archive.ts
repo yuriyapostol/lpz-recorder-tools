@@ -12,17 +12,23 @@ export async function readMonitoringArchive(origin: URL, range: TimeRange, offse
   return { archive, clock: observeArchiveClock(bytes, archive, sentAt, receivedAt) }
 }
 
-export async function probeRecorderClock(origin: URL, signal: AbortSignal) {
+export async function probeRecorderClock(origin: URL, signal: AbortSignal): Promise<{
+  clock: number | undefined
+  recorder: LprRecorderMetadata | undefined
+  copiedAtSeconds?: number
+}> {
   const now = new Date()
   let recorder: LprRecorderMetadata | undefined
+  let copiedAtSeconds: number | undefined
   for (const range of archiveClockProbes(now.getTime(), now.getTimezoneOffset())) {
     try {
       const { clock, archive } = await readMonitoringArchive(origin, range, 0, signal)
       recorder = archive.recorder ?? recorder
-      if (clock !== undefined) return { clock, recorder }
+      copiedAtSeconds = archive.copiedAtSeconds ?? copiedAtSeconds
+      if (clock !== undefined) return { clock, recorder, copiedAtSeconds }
     } catch {
       signal.throwIfAborted()
     }
   }
-  return { clock: undefined, recorder }
+  return { clock: undefined, recorder, copiedAtSeconds }
 }

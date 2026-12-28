@@ -76,7 +76,7 @@ let activeBackfillRange: { start: number; end: number } | undefined
 let nextBackfillAt = 0
 let backfillFailures = 0
 let backfillReady = false
-let recorderClock: number | undefined
+const recorderClock = ref<number>()
 const clockUnavailable = ref(false)
 const backfillStatus = shallowRef(backfill.summary(-Infinity))
 const backfillFinishedRecently = ref(false)
@@ -287,7 +287,7 @@ function resetBackfill() {
   suggestedChannels.value = undefined
   nextBackfillAt = 0
   backfillFailures = 0
-  recorderClock = undefined
+  recorderClock.value = undefined
   clockUnavailable.value = false
   liveHistory.clearArchive()
 }
@@ -352,13 +352,13 @@ async function readBackfill() {
   let result: BackfillCoverage | 'error' | 'canceled' | 'clock' = 'error'
   try {
     const demoMode = isDemo.value
-    if (!demoMode && recorderClock === undefined) {
+    if (!demoMode && recorderClock.value === undefined) {
       const observed = await probeRecorderClock(origin, signal)
       signal.throwIfAborted()
-      recorderClock = observed.clock
+      recorderClock.value = observed.clock
       if (observed.recorder) recorderMetadata.value = observed.recorder
     }
-    const offset = demoMode ? 0 : recorderClock
+    const offset = demoMode ? 0 : recorderClock.value
     if (offset === undefined) {
       result = 'clock'
       return
@@ -369,9 +369,10 @@ async function readBackfill() {
       archive = parseLprArchive(new Uint8Array(await (await request.read(signal)).arrayBuffer()))
     } else {
       const response = await readMonitoringArchive(origin, range, offset, signal)
+      signal.throwIfAborted()
       if (response.clock === undefined) throw new RecorderError('invalidResponse')
       if (Math.abs(response.clock - offset) > 2) {
-        recorderClock = response.clock
+        recorderClock.value = response.clock
         return
       }
       archive = response.archive
@@ -392,14 +393,14 @@ async function readBackfill() {
     remainingBackfill = missing
   } catch {
     if (signal.aborted) result = 'canceled'
-    else if (!isDemo.value) recorderClock = undefined
+    else if (!isDemo.value) recorderClock.value = undefined
   } finally {
     const finishedAt = Date.now()
     queue.finish(range, result === 'clock' ? 'canceled' : result, finishedAt, remainingBackfill)
     if (queue === backfill) {
       if (result === 'error' || result === 'clock') backfillFailures += 1
       else if (result !== 'canceled') backfillFailures = 0
-      if (backfillFailures >= 3 && !isDemo.value && recorderClock === undefined) clockUnavailable.value = true
+      if (backfillFailures >= 3 && !isDemo.value && recorderClock.value === undefined) clockUnavailable.value = true
       const delay = clockUnavailable.value ? 300_000 : backfillFailures ? Math.min(20_000 * backfillFailures, 60_000) : 3000
       nextBackfillAt = finishedAt + delay
     }
@@ -626,7 +627,7 @@ async function readCurrent(signal: AbortSignal): Promise<boolean> {
     <RecorderSettingsDialog ref="profileDialog" :address="address" :profile="selectedProfile"
       :is-demo="isDemo" :storage-issue="storageIssue" :dynamic-scale="dynamicPlotScale" @save="saveProfile" @remove="deleteProfile" />
 
-    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" />
+    <RecorderSummary v-if="recorderTitle" :title="recorderTitle" :details="recorderDetails" :clock-offset="isDemo ? 0 : recorderClock" />
     <LiveChart :key="selectedId" :dynamic-scale="dynamicPlotScale" :scales="channelScales"
       :history="history" :seconds="periodSeconds" :recorder="chartProfile" :snapshot="snapshot"
       @collapse="saveCollapsedChannels" />

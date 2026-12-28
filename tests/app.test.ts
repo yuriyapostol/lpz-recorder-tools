@@ -62,7 +62,7 @@ describe('recorder form', () => {
     expect(html.match(/class="calendar-time"/g)).toHaveLength(2)
     const periodHint = html.match(/class="input-hint archive-period-hint"[^>]*>(Введіть період.*?)<\/p>/s)?.[1]
     expect(periodHint?.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim())
-      .toBe('Введіть період за місцевим часом браузера. Наприклад, за останню годину, за останні 24 години, за вчора.')
+      .toBe('Введіть період за місцевим часом браузера або приладу. Наприклад, за останню годину, за останні 24 години, за вчора.')
     expect([...periodHint!.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1]))
       .toEqual(['останню годину', 'останні 24 години', 'вчора'])
     expect(html).toContain('<div class="field-label status-heading"><h2 id="archive-heading">Джерело архівних даних</h2></div>')

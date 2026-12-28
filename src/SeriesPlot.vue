@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { dateFields } from './locales/date-format'
+import { dateFields, dateTimeFields, timeFields } from './locales/date-format'
 import { resetMarkers, usePlotMarkers } from './plot-markers'
 import { orderedRange, plotExtrema, plotGridTimes, plotGridValues, plotScale, reduceLivePoints,
   type PlotPoint, type PlotPoints, type PlotScale } from './core/channels/plot'
@@ -20,7 +20,7 @@ const { t, locale } = useI18n()
 const canvas = ref<HTMLCanvasElement>()
 const markers = usePlotMarkers()
 const hoverFraction = ref<number>()
-const plotInsets = { left: 52, right: 16, top: 35, bottom: 28 }
+const plotInsets = { left: 16, right: 52, top: 35, bottom: 28 }
 const timeLabelOffset = 15
 const pointAt = (index: number) => index >= 0 ? props.points.at(index) : undefined
 const firstPoint = computed(() => pointAt(0))
@@ -87,14 +87,13 @@ const timeMarkers = computed(() => {
 })
 const numbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 6 }))
 const gridNumbers = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 15 }))
-const timeFields = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' } as const
 const dateFormats = computed(() => {
   // LPR stores wall-clock fields. Display those fields without shifting to the browser's zone.
   const timeZone = props.recorderClock ? 'UTC' : undefined
   return {
     date: new Intl.DateTimeFormat(locale.value, { ...dateFields, timeZone }),
     time: new Intl.DateTimeFormat(locale.value, { ...timeFields, timeZone }),
-    full: new Intl.DateTimeFormat(locale.value, { ...dateFields, ...timeFields, timeZone }),
+    full: new Intl.DateTimeFormat(locale.value, { ...dateTimeFields, timeZone }),
   }
 })
 function formatTime(time: number, format: keyof typeof dateFormats.value = 'full') {
@@ -165,7 +164,7 @@ function draw() {
     }
     drawMarkers(context, markerColors, paper, x, { left, right, top, bottom, start, end }, layout.dates)
   }
-  context.textAlign = 'right'
+  context.textAlign = 'left'
   context.fillStyle = ink
 
   if (visibleSelection) {
@@ -202,7 +201,7 @@ function draw() {
     context.moveTo(left, y(value))
     context.lineTo(right, y(value))
     context.stroke()
-    context.fillText(gridNumbers.value.format(value), left - 6, y(value), left - 10)
+    context.fillText(gridNumbers.value.format(value), right + 6, y(value), plotInsets.right - 10)
   }
   context.setLineDash([])
   context.save()

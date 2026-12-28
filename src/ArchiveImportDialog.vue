@@ -1,23 +1,31 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Dialog from './Dialog.vue'
 import DateTimeInput from './DateTimeInput.vue'
 import RecorderInput from './RecorderInput.vue'
 import Select from './Select.vue'
 import { localArchivePeriod, localArchivePreset, localDateTime } from './core/archives/local-period'
+import { probeRecorderClock } from './api/adapters/lpz-monitoring-archive'
+import { parseRecorderOrigin } from './api/recorder-origin'
+import { useRecorderTime } from './use-recorder-time'
+import { archiveClockTime } from './core/channels/archive-backfill'
+import { demoDevice } from './core/channels/demo'
+import type { LprRecorderMetadata } from './parsers/lpr'
+import type { ArchiveTimeSettings } from './storage/recorder-preferences'
 import type { TimeRange } from './core/channels/plot'
 
 const props = defineProps<{
   recorders: readonly { origin: string; name: string }[]
   defaultRecorder: string
+  preferredTime: (recorder?: LprRecorderMetadata) => ArchiveTimeSettings | undefined
   demoOrigin: string
   busy: boolean
   canSaveToDisk: boolean
   error?: string
 }>()
 const emit = defineEmits<{
-  submit: [address: string, period: TimeRange | { from: string; to: string }, saveToDisk: boolean]
+  submit: [address: string, period: TimeRange | { from: string; to: string }, saveToDisk: boolean, observation?: Awaited<ReturnType<typeof probeRecorderClock>>]
   cancel: []
 }>()
 const { t } = useI18n()
@@ -33,7 +41,85 @@ const open = ref(false)
 const periodPresets = { lastHour: 3600, lastDay: 86400, yesterday: null }
 
 const isDemo = computed(() => selectedRecorder.value.trim() === props.demoOrigin)
-const useLocalTime = computed(() => isDemo.value || timeBasis.value === 'local')
+const useLocalTime = computed(() => timeBasis.value === 'local')
+const observation = shallowRef<Awaited<ReturnType<typeof probeRecorderClock>>>()
+const checking = ref(false)
+const offset = computed(() => observation.value?.clock)
+const recorderTime = useRecorderTime(() => open.value ? offset.value : undefined)
+let probe: AbortController | undefined
+let timeEdited = false
+
+function stopProbe() {
+  probe?.abort()
+  probe = undefined
+  checking.value = false
+}
+
+async function checkClock() {
+  stopProbe()
+  observation.value = undefined
+  if (isDemo.value) {
+    observation.value = { clock: 0, recorder: demoDevice }
+    const preferred = props.preferredTime(demoDevice)
+    if (!timeEdited && preferred) switchTimeBasis(preferred.time, false)
+    return
+  }
+  const controller = new AbortController()
+  probe = controller
+  checking.value = true
+  try {
+    const origin = parseRecorderOrigin(selectedRecorder.value.trim())
+    const result = await probeRecorderClock(origin, controller.signal)
+    if (probe === controller) {
+      observation.value = result
+      const preferred = props.preferredTime(result.recorder)
+      if (!timeEdited && preferred) switchTimeBasis(preferred.time, false)
+    }
+  } catch {
+    if (probe === controller) observation.value = { clock: undefined, recorder: undefined }
+  } finally {
+    if (probe === controller) stopProbe()
+  }
+}
+
+watch([open, selectedRecorder], ([visible, address], [wasVisible, previousAddress]) => {
+  stopProbe()
+  observation.value = undefined
+  if (!visible) return
+  timeEdited = false
+  timeBasis.value = 'local'
+  if (wasVisible && address !== previousAddress) recorderRange.value = { from: '', to: '' }
+  if (isDemo.value || props.recorders.some(item => item.origin === address.trim())) void checkClock()
+})
+
+function switchTimeBasis(target: 'local' | 'recorder', edited = true) {
+  if (timeBasis.value === target) return
+  timeEdited = edited
+  invalidPeriod.value = false
+  timeBasis.value = target
+  const clock = offset.value
+  if (clock === undefined) return
+  const convert = (bound: 'from' | 'to') => {
+    const value = target === 'recorder' ? localRange.value[bound] : recorderRange.value[bound]
+    if (!value) return { text: '' }
+    const calendar = value.length === 16 ? value + ':00' : value
+    if (target === 'recorder') {
+      const time = localRange.value.preset?.[bound === 'from' ? 'start' : 'end'] ?? Date.parse(calendar)
+      return { text: localDateTime(time) === calendar ? archiveClockTime(time, clock) : '' }
+    }
+    const wall = Date.parse(calendar + 'Z')
+    const time = wall - clock * 1000
+    return Number.isFinite(wall) && archiveClockTime(wall, 0) === calendar ? { text: localDateTime(time), time } : { text: '' }
+  }
+  const from = convert('from')
+  const to = convert('to')
+  if (target === 'recorder') recorderRange.value = { from: from.text, to: to.text }
+  else localRange.value = {
+    from: from.text, to: to.text,
+    preset: from.time !== undefined && to.time !== undefined && from.time < to.time
+      ? { start: from.time, end: to.time } : undefined,
+  }
+}
 const range = computed(() => useLocalTime.value ? localRange.value : recorderRange.value)
 
 function showModal() {
@@ -61,12 +147,21 @@ function submit() {
   if (props.busy || !address || !from || !to) return
   const period = useLocalTime.value ? localRange.value.preset ?? localArchivePeriod(from, to) : { from, to }
   invalidPeriod.value = !period
-  if (period) emit('submit', address, period, receiveMode.value === 'disk')
+  if (period) emit('submit', address, period, receiveMode.value === 'disk', observation.value)
 }
 
 function fillPeriod(seconds: number | null) {
-  const preset = localArchivePreset(Date.now(), seconds)
-  localRange.value = { from: localDateTime(preset.start), to: localDateTime(preset.end), preset }
+  const now = Date.now()
+  if (useLocalTime.value) {
+    const preset = localArchivePreset(now, seconds)
+    localRange.value = { from: localDateTime(preset.start), to: localDateTime(preset.end), preset }
+  } else {
+    const clock = offset.value
+    if (clock === undefined) return
+    const wall = now + clock * 1000
+    const preset = localArchivePreset(wall, seconds, true)
+    recorderRange.value = { from: archiveClockTime(preset.start, 0), to: archiveClockTime(preset.end, 0) }
+  }
   invalidPeriod.value = false
 }
 
@@ -81,25 +176,33 @@ defineExpose({ showModal, close, open })
 
 <template>
   <Dialog ref="dialog" class="archive-import-dialog" :title="t('archive.read')" :submit-label="t('archive.read')"
-    :disabled="busy || !selectedRecorder.trim() || !range.from || !range.to" @cancel="cancel" @submit="submit">
+    :disabled="busy || checking || !selectedRecorder.trim() || !range.from || !range.to" @cancel="cancel" @submit="submit">
     <div>
       <span class="field-label">{{ t('recorder') }}</span>
       <RecorderInput id="archive-recorder" ref="recorderInput" :value="selectedRecorder" :options="recorders"
         :disabled="busy" @change="selectedRecorder = $event" />
     </div>
-    <Select v-if="!isDemo" v-model="timeBasis" :label="t('archive.timeBasis')" :disabled="busy"
-      @change="invalidPeriod = false">
-      <option value="local">{{ t('archive.localTime') }}</option>
-      <option value="recorder">{{ t('archive.recorderTime') }}</option>
-    </Select>
-    <p class="input-hint archive-period-hint">{{ t(useLocalTime ? 'archive.useLocalTime' : 'archive.sameClock') + ' ' }}
-      <i18n-t v-if="useLocalTime" keypath="archive.periodExample" scope="global">
+    <p class="input-hint archive-period-hint">{{ t('archive.periodTimeHint') + ' ' }}
+      <i18n-t keypath="archive.periodExample" scope="global">
         <template v-for="(seconds, preset) in periodPresets" :key="preset" #[preset]>
-          <button type="button" class="archive-period-example" :disabled="busy"
+          <button type="button" class="archive-period-example" :disabled="busy || (!useLocalTime && offset === undefined)"
             @click="fillPeriod(seconds)">{{ t('archive.periodPresets.' + preset) }}</button>
         </template>
       </i18n-t>
     </p>
+    <p class="input-hint archive-period-hint archive-clock-status">
+      <span>{{ t('archive.recorderTime') }} <span class="recorder-time-value">{{ recorderTime }}</span>.</span>
+      <button v-if="!isDemo && selectedRecorder.trim()" type="button" class="archive-period-example"
+        :disabled="busy || checking" @click="checkClock">
+        {{ t(checking ? 'loading' : 'archive.checkClock') }}
+      </button>
+    </p>
+    <Select :model-value="timeBasis" :label="t('archive.timeBasis')" :disabled="busy || checking"
+      @update:model-value="switchTimeBasis">
+      <option value="local">{{ t('archive.inputTimeLocal') }}</option>
+      <option value="recorder">{{ t('archive.inputTimeRecorder') }}</option>
+    </Select>
+    <p v-if="!checking && offset === undefined" class="input-hint">{{ t('archive.switchUnavailable') }}</p>
     <DateTimeInput :model-value="range.from" :label="t('archive.from')" :hint="t('archive.inclusive')" :disabled="busy"
       @update:model-value="updateBound('from', $event)" />
     <DateTimeInput :model-value="range.to" :label="t('archive.to')" :disabled="busy"
@@ -117,6 +220,9 @@ defineExpose({ showModal, close, open })
 
 <style scoped>
 .archive-period-hint { margin: 0; }
+.archive-clock-status { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+.recorder-time-value { color: CanvasText; }
 
 .archive-period-example {
   padding: 0;

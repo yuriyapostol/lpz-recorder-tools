@@ -1,3 +1,5 @@
+import { manualArchiveClockOffset } from '../src/core/archives/archive-time'
+import { archiveRequestTimeFromName, receivedArchiveName } from '../src/core/archives/archive-name'
 import { describe, expect, it, vi } from 'vitest'
 import { archiveRequest, archiveSizeLimit, createReadArchive, createWriteArchive } from '../src/api/adapters/lpz-archive'
 import { parseLiveValue } from '../src/core/channels/plot'
@@ -84,8 +86,27 @@ it('interprets archive form values in the browser timezone and resolves yesterda
   expect(localArchivePeriod('2026-03-29T00:00', '2026-03-30T00:00:00')).toEqual({ start, end })
   expect(localArchivePreset(now, null)).toEqual({ start, end })
   expect(localArchivePreset(now, 86_400)).toEqual({ start: now - 86_400_000, end: now })
+  const recorderMidnight = Date.UTC(2026, 2, 30)
+  expect(localArchivePreset(recorderMidnight + 1000, null, true)).toEqual({
+    start: Date.UTC(2026, 2, 29), end: recorderMidnight,
+  })
   expect(localArchivePeriod('2026-02-30T00:00:00', '2026-03-01T00:00:00')).toBeUndefined()
   expect(localArchivePeriod('2026-03-30T00:00:00', '2026-03-29T00:00:00')).toBeUndefined()
+})
+
+it('places a manually corrected recorder time on the local timeline', () => {
+  const recorderStart = Date.UTC(2026, 11, 28, 14, 30, 5)
+  const offset = manualArchiveClockOffset(recorderStart, -7200)
+  expect(localDateTime(recorderStart - offset * 1000)).toBe('2026-12-28T12:30:05')
+})
+
+it('round-trips the retrieval timestamp from the suggested filename', () => {
+  const startedAt = new Date(2026, 11, 28, 14, 30, 5).getTime()
+  const name = receivedArchiveName(startedAt, { deviceType: 'R10(L/M)', serialNumber: 'TEST-1' })
+  expect(name).toMatch(/^R10-L-M_TEST-1_request_2026-12-28_14-30-05[+-]\d{4}\.lpr$/)
+  const timestamp = archiveRequestTimeFromName(name.replace('.lpr', ' (1).lpr'))
+  expect(Date.parse(timestamp!.replace(' ', 'T'))).toBe(startedAt)
+  expect(archiveRequestTimeFromName('archive-2026-12-28T14-30-05.lpr')).toBeUndefined()
 })
 
 it('keeps each archive interval and its metadata in CSV, with formula-safe labels', async () => {
@@ -115,6 +136,11 @@ it('keeps each archive interval and its metadata in CSV, with formula-safe label
     { start: '1970-01-01 00:00:00.075', end_exclusive: '1970-01-01 00:00:00.300', unit: '%', raw_word: 1250 },
     { start: '1970-01-01 00:00:00.300', end_exclusive: '1970-01-01 00:00:00.650', unit: 'm', raw_word: 1250 },
   ])
+  const both = JSON.parse(await archiveChannelJson([base, changed], selection, { time: 'both', offset: 2 }).text())
+  expect(both.intervals[0].start).toBe('1970-01-01 00:00:00.075')
+  expect(Date.parse(both.intervals[0].start_local_estimated)).toBe(-1925)
+  const local = await archiveChannelCsv([base], ';', undefined, { time: 'local', offset: 2 }).text()
+  expect(local).toMatch(/^start_local_estimated;end_exclusive_local_estimated;channel_id/)
   const selectedCsv = await archiveChannelCsv([base, changed], ';', { start: 300, end: 650 }).text()
   expect(selectedCsv.split('\r\n').slice(1)).toEqual([
     '1970-01-01 00:00:00.300;1970-01-01 00:00:00.650;7;"Level";"m";1000000;1.25;1250', '',

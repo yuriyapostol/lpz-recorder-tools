@@ -141,3 +141,35 @@ export function storeRecorderSelection(storage: Storage, id: string) {
 export function storeInterfaceLanguage(storage: Storage, language: InterfaceLanguage) {
   storage.setItem(languageKey, language)
 }
+
+export type ArchiveTimeBasis = 'local' | 'recorder'
+export type ArchiveTimeSettings = { time: ArchiveTimeBasis; correction?: number }
+
+const archiveTimePrefix = 'lpz-recorder-tools:archive-time:'
+
+type ArchiveTimeSource = { deviceType?: string; serialNumber?: string }
+
+function archiveTimeKey(source?: ArchiveTimeSource) {
+  if (source?.deviceType && source.serialNumber) {
+    return archiveTimePrefix + JSON.stringify([source.deviceType, source.serialNumber])
+  }
+}
+
+export function loadArchiveTimeSettings(storage: Storage, source?: ArchiveTimeSource): ArchiveTimeSettings | undefined {
+  const key = archiveTimeKey(source)
+  if (!key) return
+  try {
+    const settings = JSON.parse(storage.getItem(key) ?? 'null')
+    if (settings?.time !== 'local' && settings?.time !== 'recorder') return
+    const correction = typeof settings.correction === 'number' && Number.isInteger(settings.correction) &&
+      Math.abs(settings.correction) <= 359_999 ? settings.correction : undefined
+    return { time: settings.time, correction }
+  } catch {
+    return undefined
+  }
+}
+
+export function storeArchiveTimeSettings(storage: Storage, settings: ArchiveTimeSettings, source?: ArchiveTimeSource) {
+  const key = archiveTimeKey(source)
+  if (key) storage.setItem(key, JSON.stringify(settings))
+}

@@ -2,7 +2,30 @@ import { formatArchiveTime } from '../core/archives/archive-time'
 import { readLprBlockIntervals } from '../core/archives/lpr-intervals'
 import type { TimeRange } from '../core/channels/plot'
 import type { LprBlock } from '../parsers/lpr'
+import { localUtcOffset } from '../core/archives/local-period'
 import { csvText } from './csv-text'
+
+export type ArchiveExportTime = 'recorder' | 'local' | 'both'
+type ExportClock = { time: ArchiveExportTime; offset?: number }
+
+function intervalTimes(start: bigint, end: bigint, clock?: ExportClock) {
+  const times = clock?.offset !== undefined && clock.time === 'local'
+    ? {} : { start: formatArchiveTime(start), end_exclusive: formatArchiveTime(end) }
+  if (clock?.offset === undefined || clock.time === 'recorder') return times
+
+  function localTimestamp(raw: bigint, offset: number) {
+    const corrected = raw - BigInt(offset) * 1_000_000n
+    const epoch = Math.floor(Number(corrected) / 1000)
+    const zone = localUtcOffset(epoch)
+    const local = corrected - BigInt(new Date(epoch).getTimezoneOffset()) * 60_000_000n
+    return formatArchiveTime(local).replace(' ', 'T') + zone
+  }
+  return {
+    ...times,
+    start_local_estimated: localTimestamp(start, clock.offset),
+    end_exclusive_local_estimated: localTimestamp(end, clock.offset),
+  }
+}
 
 function archiveExportRange(selection?: TimeRange) {
   if (selection) return {
@@ -28,10 +51,11 @@ function* exportIntervals(block: LprBlock, range: ReturnType<typeof archiveExpor
   }
 }
 
-export function archiveChannelCsv(chain: readonly LprBlock[], separator: ',' | ';', selection?: TimeRange): Blob {
+export function archiveChannelCsv(chain: readonly LprBlock[], separator: ',' | ';', selection?: TimeRange, clock?: ExportClock): Blob {
   const range = archiveExportRange(selection)
+  const timeColumns = Object.keys(intervalTimes(0n, 0n, clock))
   const parts = [
-    '\uFEFF' + ['start', 'end_exclusive', 'channel_id', 'channel', 'unit', 'step_us', 'value', 'raw_word'].join(separator) + '\r\n',
+    '\uFEFF' + [...timeColumns, 'channel_id', 'channel', 'unit', 'step_us', 'value', 'raw_word'].join(separator) + '\r\n',
   ]
   for (const block of chain) {
     const rows: string[] = []
@@ -39,8 +63,7 @@ export function archiveChannelCsv(chain: readonly LprBlock[], separator: ',' | '
     const unit = csvText(block.unit)
     for (const interval of exportIntervals(block, range)) {
       rows.push([
-        formatArchiveTime(interval.startTimeMicroseconds),
-        formatArchiveTime(interval.endTimeMicroseconds),
+        ...Object.values(intervalTimes(interval.startTimeMicroseconds, interval.endTimeMicroseconds, clock)),
         block.channelId, name, unit, block.stepMicroseconds,
         interval.value ?? '', interval.rawWord,
       ].join(separator))
@@ -50,7 +73,7 @@ export function archiveChannelCsv(chain: readonly LprBlock[], separator: ',' | '
   return new Blob(parts, { type: 'text/csv;charset=utf-8' })
 }
 
-export function archiveChannelJson(chain: readonly LprBlock[], selection?: TimeRange): Blob {
+export function archiveChannelJson(chain: readonly LprBlock[], selection?: TimeRange, clock?: ExportClock): Blob {
   const range = archiveExportRange(selection)
   const parts = ['{"intervals":[']
   let prefix = ''
@@ -58,8 +81,7 @@ export function archiveChannelJson(chain: readonly LprBlock[], selection?: TimeR
     const rows: string[] = []
     for (const interval of exportIntervals(block, range)) {
       rows.push(JSON.stringify({
-        start: formatArchiveTime(interval.startTimeMicroseconds),
-        end_exclusive: formatArchiveTime(interval.endTimeMicroseconds),
+        ...intervalTimes(interval.startTimeMicroseconds, interval.endTimeMicroseconds, clock),
         channel_id: block.channelId,
         channel: block.channelName,
         unit: block.unit,
