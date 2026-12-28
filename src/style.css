@@ -35,6 +35,8 @@ header {
 h1, h2, p { margin: 0; }
 h1, h2 { font-size: 1.125rem; }
 main, section { margin-top: 2rem; }
+.app-footer { margin-top: 2rem; font-size: .875rem; }
+.app-footer a { display: inline-flex; align-items: center; gap: .375rem; color: light-dark(#404040, #d4d4d4); }
 form { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
 .field-label { display: block; font-size: 1rem; margin-bottom: .375rem; font-weight: 500; }
 .material-icon { display: block; flex: none; }

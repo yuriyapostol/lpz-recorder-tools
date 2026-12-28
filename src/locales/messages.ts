@@ -1,5 +1,6 @@
 export const messages = {
   uk: {
+    githubProject: 'Репозиторій на GitHub',
     language: 'Мова інтерфейсу',
     recorder: 'Реєстратор',
     demo: 'Демонстраційний реєстратор',
@@ -149,6 +150,7 @@ export const messages = {
     },
   },
   en: {
+    githubProject: 'Repository on GitHub',
     language: 'Interface language',
     recorder: 'Recorder',
     demo: 'Demo recorder',
