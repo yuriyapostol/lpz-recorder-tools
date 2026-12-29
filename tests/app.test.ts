@@ -31,7 +31,7 @@ describe('recorder form', () => {
     expect(html).toContain('class="status-badge" data-tone="neutral">Очікує запуску<')
     expect(html).toMatch(/id="recorder-address"[^>]*aria-labelledby="recorder-address-label"/)
     expect(html).toMatch(/id="recorder-address"[^>]*aria-describedby="monitoring-status"/)
-    const status = html.match(/<p id="monitoring-status" class="status-message" data-tone="neutral">(.*?)<\/p>/s)?.[1]
+    const status = html.match(/<p(?=[^>]*id="monitoring-status")(?=[^>]*class="status-message")(?=[^>]*data-tone="neutral")[^>]*>(.*?)<\/p>/s)?.[1]
     expect(status).toContain(messages.uk.monitoring.recorderHint)
     expect(html).not.toContain('class="recorder-summary"')
     expect(html).toMatch(/class="recorder-settings-action" aria-label="Налаштувати"[^>]*><svg class="material-icon"/)
@@ -66,7 +66,7 @@ describe('recorder form', () => {
     expect([...periodHint!.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(match => match[1]))
       .toEqual(['останню годину', 'останні 24 години', 'вчора'])
     expect(html).toContain('<div class="field-label status-heading"><h2 id="archive-heading">Джерело архівних даних</h2></div>')
-    const archiveHint = html.match(/<div class="archive-actions">[\s\S]*?<\/div><\/div><p class="status-message" data-tone="neutral" role="status">(.*?)<\/p>/s)?.[1]
+    const archiveHint = html.match(/<div class="archive-actions">[\s\S]*?<\/div><\/div><div class="status-messages"><p class="status-message" data-tone="neutral" role="status">(.*?)<\/p>/s)?.[1]
     expect(archiveHint).toContain(messages.uk.archive.dropHint)
   })
 })

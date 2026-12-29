@@ -64,7 +64,7 @@ afterEach(() => {
   vi.resetAllMocks()
 })
 
-async function start(periodSeconds = 120, collapsedChannels = ['2'], name = 'Recorder', selection = 'one') {
+async function start(periodSeconds = 120, collapsedChannels = ['2'], name = 'Recorder', selection = 'one', demoHttp = false) {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-25T10:00:00Z'))
   const entries = new Map([
@@ -95,7 +95,7 @@ async function start(periodSeconds = 120, collapsedChannels = ['2'], name = 'Rec
   let state: any
   app = renderer.createApp({
     setup() {
-      state = (App as any).setup({}, { expose() {} })
+      state = (App as any).setup({ demoHttp }, { expose() {} })
       return () => null
     },
   })
@@ -114,16 +114,15 @@ describe('monitoring backfill lifecycle', () => {
     vi.mocked(readLiveChannels).mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
     const state = await start()
     expect(state.recorderTitle.value).toBeUndefined()
-    expect(state.monitoringStatus.value).toBe(messages.uk.loading)
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.loading, tone: 'info' })
     expect(state.connectionState.value).toBe('connecting')
-    expect(state.monitoringStatusTone.value).toBe('info')
 
     fail(new RecorderError('network'))
     await vi.advanceTimersByTimeAsync(1)
     expect(state.recorderTitle.value).toBeUndefined()
-    expect(state.monitoringStatus.value).toContain(messages.uk.errors.network)
+    expect(state.readFailure.value).toBe(messages.uk.errors.network)
+    expect(state.monitoringStatus.value).toBeUndefined()
     expect(state.connectionState.value).toBe('error')
-    expect(state.monitoringStatusTone.value).toBe('error')
   })
 
   it.each(['Recorder', ''])('uses archive metadata for the current recorder (saved name: %j)', async (name) => {
@@ -136,7 +135,7 @@ describe('monitoring backfill lifecycle', () => {
     }))
     const state = await start(120, ['2'], name)
     expect(state.connectionState.value).toBe('active')
-    expect(state.monitoringStatusTone.value).toBe('success')
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.done, tone: 'success' })
     expect(state.recorderTitle.value).toBe(name || recorder.deviceName)
     const passport = [
       { label: 'monitoring.deviceType', value: 'Test model' },
@@ -152,14 +151,14 @@ describe('monitoring backfill lifecycle', () => {
     state.locale.value = 'uk'
     state.toggleMonitoring()
     expect(state.connectionState.value).toBe('paused')
-    expect(state.monitoringStatusTone.value).toBe('neutral')
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.paused, tone: 'neutral' })
     expect(state.recorderDetails.value).toContainEqual({ label: 'monitoring.firmware', value: 'v1.2' })
     expect(state.recorderTitle.value).toBe(name || recorder.deviceName)
     state.updateAddress('')
     expect(state.connectionState.value).toBe('idle')
     expect(state.recorderTitle.value).toBeUndefined()
     expect(state.recorderDetails.value).toEqual([])
-    expect(state.monitoringStatus.value).toBe(messages.uk.monitoring.recorderHint)
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.monitoring.recorderHint, tone: 'neutral' })
   })
 
   it('shows metadata from an archive probe even when clock verification fails', async () => {
@@ -195,22 +194,37 @@ describe('monitoring backfill lifecycle', () => {
     expect(probeRecorderClock).not.toHaveBeenCalled()
   })
 
+  it('uses HTTP and probes the recorder clock for the local server demo', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(JSON.stringify({
+      channels: [{ Number: '1', channelName: 'Flow', channelValue: '4', channelUnits: 'L' }],
+    })))
+    vi.stubGlobal('fetch', fetcher)
+    vi.mocked(readMonitoringArchive).mockImplementation(async (_origin, range) => ({ clock: 0, archive: archive(range) }))
+
+    const state = await start(120, ['2'], '', 'demo', true)
+    const base = new URL('https://example.test/demo/')
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(new URL('json', base), expect.objectContaining({ method: 'GET' }))
+    expect(probeRecorderClock).toHaveBeenCalledWith(base, expect.any(AbortSignal))
+    expect(readMonitoringArchive).toHaveBeenCalledWith(base, expect.any(Object), 0, expect.any(AbortSignal))
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.done, tone: 'success' })
+  })
+
   it('ignores collapsed channels, reuses cached readings and fetches a channel when expanded', async () => {
     vi.mocked(readMonitoringArchive).mockImplementation(async (_origin, range) => ({ clock: 0, archive: archive(range) }))
     const state = await start()
     expect(readMonitoringArchive).toHaveBeenCalledTimes(1)
-    expect(state.monitoringStatus.value).toContain(messages.uk.backfill.done)
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.done, tone: 'success' })
     state.saveCollapsedChannels('one', [])
     await nextTick()
     await vi.advanceTimersByTimeAsync(1)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(2)
-    expect(state.monitoringStatus.value).toContain(messages.uk.backfill.done)
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.done, tone: 'success' })
     state.saveCollapsedChannels('one', ['2'])
     await nextTick()
     await vi.advanceTimersByTimeAsync(25_000)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(2)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.partial)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.pending)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.partial)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.pending)
   })
 
   it('retries incomplete data, then expires the warning after five seconds', async () => {
@@ -220,10 +234,9 @@ describe('monitoring backfill lifecycle', () => {
     const state = await start()
     await vi.advanceTimersByTimeAsync(80_001)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(3)
-    expect(state.monitoringStatus.value).toBe(messages.uk.backfill.partial)
-    expect(state.monitoringStatusTone.value).toBe('warning')
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.partial, tone: 'warning' })
     await vi.advanceTimersByTimeAsync(5001)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.partial)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.partial)
   })
 
   it('recovers from an empty response and retries only within the current graph window', async () => {
@@ -240,9 +253,9 @@ describe('monitoring backfill lifecycle', () => {
     expect(readMonitoringArchive).toHaveBeenCalledTimes(2)
     expect(requests[1].start).toBeGreaterThan(requests[0].start)
     expect(requests[1].start).toBeGreaterThanOrEqual(windowStarts[1])
-    expect(state.monitoringStatus.value).toBe(messages.uk.backfill.done)
+    expect(state.monitoringStatus.value).toEqual({ text: messages.uk.backfill.done, tone: 'success' })
     await vi.advanceTimersByTimeAsync(5001)
-    expect(state.monitoringStatus.value).toBe('')
+    expect(state.monitoringStatus.value).toBeUndefined()
   })
 
   it('does not request archives or clock probes when every channel is collapsed', async () => {
@@ -259,8 +272,8 @@ describe('monitoring backfill lifecycle', () => {
     const state = await start()
     await vi.advanceTimersByTimeAsync(25_000)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(1)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.pending)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.partial)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.pending)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.partial)
   })
 
   it('aborts a request when its last channel is collapsed and discards a late response', async () => {
@@ -280,7 +293,7 @@ describe('monitoring backfill lifecycle', () => {
     await vi.advanceTimersByTimeAsync(25_000)
     expect(state.history.value.points(state.history.value.options[0]).some((point: any) => point.source === 'archive')).toBe(false)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(1)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.loading)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.loading)
   })
 
   it('cancels an obsolete active response and does not schedule retries outside the graph', async () => {
@@ -296,7 +309,7 @@ describe('monitoring backfill lifecycle', () => {
     resolve!({ clock: 0, archive: archive({ start: 0, end: 1000 }) })
     await vi.advanceTimersByTimeAsync(60_000)
     expect(readMonitoringArchive).toHaveBeenCalledTimes(1)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.partial)
-    expect(state.monitoringStatus.value).not.toContain(messages.uk.backfill.loading)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.partial)
+    expect(state.monitoringStatus.value?.text).not.toBe(messages.uk.backfill.loading)
   })
 })

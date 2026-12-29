@@ -1,4 +1,4 @@
-import { parseRecorderOrigin } from '../api/recorder-origin'
+import { parseRecorderAddress, recorderAddress } from '../api/recorder-address'
 import { validSeconds, validUnit, type TimeUnit } from '../core/channels/duration'
 import { liveIntervalSeconds } from '../core/channels/live-polling'
 import type { KnownPlotScale } from '../core/channels/plot'
@@ -56,7 +56,9 @@ function decodeProfile(id: string, json: string, demoOrigin?: string): RecorderP
   try {
     const data = JSON.parse(json) as (Partial<RecorderProfile> & { periodMinutes?: number }) | null
     if (!data || typeof data.name !== 'string') return
-    const origin = demoOrigin ?? (typeof data.origin === 'string' ? parseRecorderOrigin(data.origin).origin : undefined)
+    const origin = demoOrigin ?? (typeof data.origin === 'string'
+      ? recorderAddress(parseRecorderAddress(data.origin))
+      : undefined)
     if (!origin) return
 
     const legacyMinutes = data.periodMinutes
@@ -123,7 +125,7 @@ export function storeDemoProfile(storage: Storage, profile: RecorderProfile) {
 }
 
 export function storeRecorderProfile(storage: Storage, profile: RecorderProfile) {
-  const origin = parseRecorderOrigin(profile.origin).origin
+  const origin = recorderAddress(parseRecorderAddress(profile.origin))
   const { name, ...settings } = profileSettings(profile)
   storage.setItem(profilePrefix + profile.id, JSON.stringify({ name, origin, ...settings }))
 }

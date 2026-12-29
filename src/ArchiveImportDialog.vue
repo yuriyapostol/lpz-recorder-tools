@@ -7,7 +7,7 @@ import RecorderInput from './RecorderInput.vue'
 import Select from './Select.vue'
 import { localArchivePeriod, localArchivePreset, localDateTime } from './core/archives/local-period'
 import { probeRecorderClock } from './api/adapters/lpz-monitoring-archive'
-import { parseRecorderOrigin } from './api/recorder-origin'
+import { parseRecorderAddress } from './api/recorder-address'
 import { useRecorderTime } from './use-recorder-time'
 import { archiveClockTime } from './core/channels/archive-backfill'
 import { demoDevice } from './core/channels/demo'
@@ -19,7 +19,7 @@ const props = defineProps<{
   recorders: readonly { origin: string; name: string }[]
   defaultRecorder: string
   preferredTime: (recorder?: LprRecorderMetadata) => ArchiveTimeSettings | undefined
-  demoOrigin: string
+  simulatedDemoOrigin?: string
   busy: boolean
   canSaveToDisk: boolean
   error?: string
@@ -40,7 +40,7 @@ const invalidPeriod = ref(false)
 const open = ref(false)
 const periodPresets = { lastHour: 3600, lastDay: 86400, yesterday: null }
 
-const isDemo = computed(() => selectedRecorder.value.trim() === props.demoOrigin)
+const isSimulatedDemo = computed(() => selectedRecorder.value.trim() === props.simulatedDemoOrigin)
 const useLocalTime = computed(() => timeBasis.value === 'local')
 const observation = shallowRef<Awaited<ReturnType<typeof probeRecorderClock>>>()
 const checking = ref(false)
@@ -58,7 +58,7 @@ function stopProbe() {
 async function checkClock() {
   stopProbe()
   observation.value = undefined
-  if (isDemo.value) {
+  if (isSimulatedDemo.value) {
     observation.value = { clock: 0, recorder: demoDevice }
     const preferred = props.preferredTime(demoDevice)
     if (!timeEdited && preferred) switchTimeBasis(preferred.time, false)
@@ -68,7 +68,7 @@ async function checkClock() {
   probe = controller
   checking.value = true
   try {
-    const origin = parseRecorderOrigin(selectedRecorder.value.trim())
+    const origin = parseRecorderAddress(selectedRecorder.value.trim())
     const result = await probeRecorderClock(origin, controller.signal)
     if (probe === controller) {
       observation.value = result
@@ -89,7 +89,7 @@ watch([open, selectedRecorder], ([visible, address], [wasVisible, previousAddres
   timeEdited = false
   timeBasis.value = 'local'
   if (wasVisible && address !== previousAddress) recorderRange.value = { from: '', to: '' }
-  if (isDemo.value || props.recorders.some(item => item.origin === address.trim())) void checkClock()
+  if (isSimulatedDemo.value || props.recorders.some(item => item.origin === address.trim())) void checkClock()
 })
 
 function switchTimeBasis(target: 'local' | 'recorder', edited = true) {
@@ -192,7 +192,7 @@ defineExpose({ showModal, close, open })
     </p>
     <p class="input-hint archive-period-hint archive-clock-status">
       <span>{{ t('archive.recorderTime') }} <span class="recorder-time-value">{{ recorderTime }}</span>.</span>
-      <span v-if="!isDemo && selectedRecorder.trim()">
+      <span v-if="!isSimulatedDemo && selectedRecorder.trim()">
         <button type="button" class="archive-period-example"
           :disabled="busy || checking" @click="checkClock">
           {{ t(checking ? 'loading' : 'archive.checkClock') }}

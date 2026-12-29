@@ -1,30 +1,33 @@
 import { describe, expect, it, vi } from 'vitest'
 import { readLiveChannels } from '../src/api/adapters/lpz-live'
-import { parseRecorderOrigin } from '../src/api/recorder-origin'
+import { parseRecorderAddress, recorderAddress } from '../src/api/recorder-address'
 import { createFetchJson } from '../src/api/transports/fetch-json'
 import { demoChannelResponse, demoChannels, simulateReadings } from '../src/core/channels/demo'
 import liveFixture from './fixtures/live-channels.json'
 
-const origin = parseRecorderOrigin('recorder.test')
+const origin = parseRecorderAddress('recorder.test')
 
 describe('recorder address', () => {
   it.each([
     [' recorder.test:8080 ', 'http://recorder.test:8080'],
     ['https://recorder.test/', 'https://recorder.test'],
     ['http://[fd00::2]:8080/', 'http://[fd00::2]:8080'],
+    ['https://recorder.test/tools/demo', 'https://recorder.test/tools/demo/'],
+    ['https://recorder.test/tools/demo/', 'https://recorder.test/tools/demo/'],
   ])('normalizes %s', (address, expected) => {
-    expect(parseRecorderOrigin(address).origin).toBe(expected)
+    expect(recorderAddress(parseRecorderAddress(address))).toBe(expected)
   })
 
   it.each([
     '',
-    'recorder.test/path',
     'recorder.test?',
     'recorder.test#',
+    'recorder.test/path?view=1',
+    'recorder.test/path#demo',
     'http://user:password@recorder.test',
     'ftp://recorder.test',
   ])('rejects %s', (address) => {
-    expect(() => parseRecorderOrigin(address)).toThrow('invalidAddress')
+    expect(() => parseRecorderAddress(address)).toThrow('invalidAddress')
   })
 })
 
@@ -60,16 +63,17 @@ describe('live channels', () => {
     })
   })
 
-  it('fetches the observed path and preserves device strings', async () => {
+  it.each(['', '/recorders/one'])('fetches JSON under the recorder base %j and preserves device strings', async (path) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
       new Response(JSON.stringify(liveFixture), {
         headers: { 'Content-Type': 'application/jsonrequest' },
       }),
     )
 
-    const channels = await readLiveChannels(origin, createFetchJson(fetcher))
+    const base = parseRecorderAddress(`http://recorder.test${path}`)
+    const channels = await readLiveChannels(base, createFetchJson(fetcher))
 
-    expect(fetcher).toHaveBeenCalledExactlyOnceWith(new URL('http://recorder.test/json'), {
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(new URL(`http://recorder.test${path}/json`), {
       method: 'GET',
       mode: 'cors',
       credentials: 'omit',

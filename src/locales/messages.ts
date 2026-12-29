@@ -137,7 +137,7 @@ export const messages = {
       empty: 'У цьому проміжку немає числових даних.',
     },
     errors: {
-      invalidAddress: 'Введіть IP-адресу або hostname. Можна вказати HTTP або HTTPS і порт.',
+      invalidAddress: 'Введіть IP-адресу або ім’я хоста. Можна вказати HTTP або HTTPS, порт і базовий шлях API.',
       network: 'Не вдалося зв’язатися з приладом. Перевірте адресу, мережу та дозвіл браузера на доступ до локальної мережі.',
       timeout: 'Прилад не відповів вчасно. Спробуйте ще раз.',
       aborted: 'Запит скасовано.',
@@ -287,7 +287,7 @@ export const messages = {
       empty: 'This time range contains no numeric data.',
     },
     errors: {
-      invalidAddress: 'Enter an IP address or hostname. You can include HTTP or HTTPS and a port.',
+      invalidAddress: 'Enter an IP address or hostname. You can include HTTP or HTTPS, a port and an API base path.',
       network: 'Could not reach the recorder. Check the address, the network and your browser’s local network access permission.',
       timeout: 'The recorder did not respond in time. Try again.',
       aborted: 'The request was canceled.',

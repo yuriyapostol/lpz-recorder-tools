@@ -53,13 +53,14 @@ describe('recorder preferences', () => {
     removeRecorderProfile(storage, profile.id)
     expect(loadChannelScales(storage, profile)).toEqual({})
   })
-  it('restores a selected recorder and language without storing any readings', () => {
+  it.each(['', '/recorders/one'])('restores a selected recorder with base path %j and language', (path) => {
     const storage = new MemoryStorage()
-    storeRecorderProfile(storage, { id: 'line-one', name: '  First line  ', origin: 'recorder.test:8080' })
+    storeRecorderProfile(storage, { id: 'line-one', name: '  First line  ', origin: `recorder.test:8080${path}` })
     storeRecorderSelection(storage, 'line-one')
     storeInterfaceLanguage(storage, 'en')
 
-    const profile = { id: 'line-one', name: 'First line', origin: 'http://recorder.test:8080', refreshIntervalSeconds: 1 }
+    const origin = path ? `http://recorder.test:8080${path}/` : 'http://recorder.test:8080'
+    const profile = { id: 'line-one', name: 'First line', origin, refreshIntervalSeconds: 1 }
     expect(loadRecorderPreferences(storage)).toEqual({
       profiles: [profile],
       selected: profile,

@@ -16,6 +16,14 @@ function demoRoutes(base: string): Connect.NextHandleFunction {
       res.end()
       return
     }
+    if (path === 'transport.js' && method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/javascript; charset=utf-8',
+        'Cache-Control': 'no-store',
+      })
+      res.end("document.getElementById('app').dataset.demoTransport = 'http'")
+      return
+    }
     if (path !== 'json' && path !== 'archive+all' && !path.startsWith('archive+choose_')) return next()
     if (method !== 'GET') {
       res.writeHead(405, { Allow: 'GET' })
@@ -93,8 +101,17 @@ export function demoRecorderHttp(): Plugin {
     configurePreviewServer(server) {
       server.middlewares.use(demoRoutes(server.config.base))
     },
-    generateBundle() {
+    async generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'demo/json', source: JSON.stringify(demoChannelResponse(), null, 2) + '\n' })
+
+      const from = '2026-12-01T12:00:00'
+      const to = '2026-12-01T12:05:00'
+      const archive = demoArchive(from, to, Date.parse(to + 'Z'))
+      const blob = await archive.read(new AbortController().signal)
+      const source = new Uint8Array(await blob.arrayBuffer())
+      for (const path of ['archive+all', `archive+choose_${from}_${to}`]) {
+        this.emitFile({ type: 'asset', fileName: `demo/${path}`, source })
+      }
     },
   }
 }
