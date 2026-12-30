@@ -5,8 +5,17 @@ export function createFetchResponse(
   timeoutMs: number | null = 15_000,
 ) {
   return async <T>(url: URL, read: (response: Response) => Promise<T>, signal?: AbortSignal): Promise<T> => {
-    const timeout = timeoutMs === null ? undefined : AbortSignal.timeout(timeoutMs)
-    const requestSignal = signal && timeout ? AbortSignal.any([signal, timeout]) : signal ?? timeout
+    const controller = new AbortController()
+    const requestSignal = controller.signal
+    let timedOut = false
+    const cancel = () => controller.abort(signal?.reason)
+    if (signal?.aborted) cancel()
+    else signal?.addEventListener('abort', cancel, { once: true })
+    const timeout = timeoutMs === null ? undefined : setTimeout(() => {
+      if (requestSignal.aborted) return
+      timedOut = true
+      controller.abort(new DOMException('Request timed out', 'TimeoutError'))
+    }, timeoutMs)
 
     try {
       const response = await fetcher(url, {
@@ -23,10 +32,13 @@ export function createFetchResponse(
     } catch (error) {
       if (error instanceof RecorderError) throw error
       if (requestSignal?.aborted) {
-        throw new RecorderError(timeout?.aborted && requestSignal.reason === timeout.reason ? 'timeout' : 'aborted')
+        throw new RecorderError(timedOut ? 'timeout' : 'aborted')
       }
       if (error instanceof SyntaxError) throw new RecorderError('invalidResponse')
       throw new RecorderError('network')
+    } finally {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', cancel)
     }
   }
 }

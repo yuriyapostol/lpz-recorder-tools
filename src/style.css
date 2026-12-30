@@ -1,11 +1,12 @@
 @import './fonts.css';
+@import './browser-colors.css';
 
 :root {
   color-scheme: light dark;
   font: 100%/1.5 var(--app-font-family);
-  --line: color-mix(in srgb, CanvasText 18%, Canvas);
+  --line: var(--border-line);
   --dropdown-shadow: 0 .375rem 1rem rgb(0 0 0 / 24%);
-  --error-color: light-dark(#c90016, #ff7070);
+  --error-color: var(--error-text);
 }
 
 * { box-sizing: border-box; }
@@ -37,7 +38,7 @@ h1, h2, p { margin: 0; }
 h1, h2 { font-size: 1.125rem; }
 main, section { margin-top: 2rem; }
 .app-footer { margin-top: 2rem; font-size: .875rem; }
-.app-footer a { display: inline-flex; align-items: center; gap: .375rem; color: light-dark(#404040, #d4d4d4); }
+.app-footer a { display: inline-flex; align-items: center; gap: .375rem; color: var(--footer-text); }
 form { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); }
 .field-label { display: block; font-size: 1rem; margin-bottom: .375rem; font-weight: 500; }
 .material-icon { display: block; flex: none; }
@@ -46,7 +47,7 @@ input, button, select {
   font: inherit;
   font-weight: 400;
   padding: .5rem .75rem;
-  border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas);
+  border: 1px solid var(--field-border);
   border-radius: .375rem;
 }
 
@@ -65,7 +66,7 @@ input {
 }
 
 input[readonly] {
-  background-color: color-mix(in srgb, FieldText 10%, Field);
+  background-color: var(--readonly-background);
   border-color: var(--line);
 }
 
@@ -133,10 +134,10 @@ nav.header-switch [aria-current="page"] {
   display: grid;
   gap: .5rem;
   padding: 1rem;
-  border: 2px dashed color-mix(in srgb, CanvasText 30%, Canvas);
+  border: 2px dashed var(--drop-border);
   border-radius: .5rem;
 }
-.archive-source.dragging { border-color: Highlight; background: color-mix(in srgb, Highlight 12%, Canvas); }
+.archive-source.dragging { border-color: Highlight; background: var(--drop-background); }
 .archive-current {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -176,7 +177,7 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
 .table-pages { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: .5rem; }
 .channel-panel {
   --plot-label-font: 13px var(--app-font-family);
-  --muted: color-mix(in srgb, CanvasText 70%, Canvas);
+  --muted: var(--muted-text);
   --plot-minimum: #187642;
   --plot-maximum: #b82736;
   display: grid;
@@ -203,14 +204,14 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
   margin-top: .425rem;
 }
 .status-message {
-  --status-color: color-mix(in srgb, CanvasText 75%, Canvas);
+  --status-color: var(--status-neutral);
   width: fit-content;
   max-width: 100%;
   box-sizing: border-box;
   margin: .425rem 0 0;
   padding: .3rem .625rem;
   border-radius: .375rem;
-  background-color: color-mix(in srgb, var(--status-tint, var(--status-color)) 10%, Canvas);
+  background-color: var(--hover-background);
   color: var(--status-color);
   font-size: .9rem;
   overflow-wrap: anywhere;
@@ -242,12 +243,12 @@ dialog.archive-table-dialog { width: min(44rem, 96vw); }
 button.status-message-content { cursor: pointer; }
 .status-message-content[aria-expanded="true"] .status-message-text { white-space: normal; }
 .status-message time { font: inherit; }
-:is(.status-badge, .status-message)[data-tone="info"] { --status-color: light-dark(#175ba8, #8dbcff); }
-:is(.status-badge, .status-message)[data-tone="success"] { --status-color: light-dark(#187642, #62d794); }
+:is(.status-badge, .status-message)[data-tone="info"] { --status-color: var(--info-text); }
+:is(.status-badge, .status-message)[data-tone="success"] { --status-color: var(--success-text); }
 :is(.status-badge, .status-message)[data-tone="error"] { --status-color: var(--error-color); }
 .status-message[data-tone="warning"] {
-  --status-color: light-dark(#a43e00, #efa767);
-  --status-tint: light-dark(#c69800, #e3b62e);
+  --status-color: var(--warning-text);
+  --status-tint: var(--warning-tint);
 }
 .status-heading {
   display: flex;
@@ -258,7 +259,7 @@ button.status-message-content { cursor: pointer; }
 }
 .status-heading h2 { font: inherit; }
 .status-badge {
-  --badge-color: var(--status-color, color-mix(in srgb, CanvasText 55%, Canvas));
+  --badge-color: var(--status-color, var(--badge-neutral));
   padding: .125rem .5rem;
   border: 1px solid var(--badge-color);
   border-radius: 999px;
@@ -271,7 +272,7 @@ button.status-message-content { cursor: pointer; }
 .recorder-summary { margin-top: 1.25rem; overflow-wrap: anywhere; }
 .recorder-summary h2 { font-size: 1.5rem; line-height: 1.25; }
 .recorder-summary p { margin-top: .25rem; font-size: .875rem; }
-.recorder-detail-label, .recorder-detail-separator { color: color-mix(in srgb, CanvasText 65%, Canvas); }
+.recorder-detail-label, .recorder-detail-separator { color: var(--detail-text); }
 .recorder-detail-separator { margin-inline: .35em; }
 .recorder-summary + .live-chart { margin-top: 1rem; }
 .channel-panel + .channel-panel { margin-top: 1rem; }
@@ -302,7 +303,7 @@ button.status-message-content { cursor: pointer; }
 .channel-number { margin-inline-start: .25rem; white-space: nowrap; }
 .channel-actions { grid-area: 1 / 3; display: flex; gap: .125rem; }
 .table-action, .export-action { justify-content: center; width: 2.25rem; height: 2.25rem; }
-.table-action:hover, .export-action:hover { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+.table-action:hover, .export-action:hover { background: var(--hover-background); }
 .channel-content:not([hidden]), .series-plot { display: contents; }
 .plot-area, .channel-content > p, .series-plot > p { grid-column: 1 / -1; min-width: 0; }
 .channel-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
@@ -310,7 +311,7 @@ button.status-message-content { cursor: pointer; }
   display: block;
   width: 100%;
   height: clamp(8rem, 22vw, 10rem);
-  background: light-dark(#fff, #f4f5f6);
+  background: var(--plot-background);
   cursor: crosshair;
   touch-action: pan-y pinch-zoom;
 }
@@ -415,7 +416,7 @@ button.status-message-content { cursor: pointer; }
   color: HighlightText;
 }
 :is(.recorder-options li:hover, .select-control option:hover) {
-  background: color-mix(in srgb, var(--option-background), black 15%);
+  box-shadow: inset 0 0 0 100vmax rgb(0 0 0 / 15%);
 }
 :is(.recorder-options .active, .select-control option:focus-visible) {
   outline: 1px solid currentColor;
@@ -456,7 +457,7 @@ dialog form { position: relative; padding: 1.25rem; }
   border: 0;
   color: inherit;
 }
-.dialog-close:hover, .dialog-close:focus-visible { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+.dialog-close:hover, .dialog-close:focus-visible { background: var(--hover-background); }
 dialog::backdrop { background: rgb(0 0 0 / 30%); }
 dialog .row { justify-content: flex-start; border: 0; padding: 0; }
 dialog select { width: 100%; }
@@ -472,7 +473,7 @@ dialog select { width: 100%; }
 }
 .export-scope label { display: flex; align-items: center; gap: .375rem; }
 .export-scope input { flex: none; width: 1rem; height: 1rem; padding: 0; margin: 0; }
-.input-hint { color: color-mix(in srgb, CanvasText 60%, Canvas); font-weight: 400; }
+.input-hint { color: var(--hint-text); font-weight: 400; }
 .duration-input { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; column-gap: .5rem; align-items: end; }
 .duration-input > div:first-child { display: contents; }
 .duration-input .field-label { grid-column: 1 / -1; }
@@ -508,3 +509,13 @@ tbody th { font-weight: 400; }
 }
 .archive-settings-action { align-self: start; }
 .archive-settings-action svg { margin: 0; }
+
+@supports (color: color-mix(in srgb, black, white)) {
+  .status-message {
+    background-color: color-mix(in srgb, var(--status-tint, var(--status-color)) 10%, Canvas);
+  }
+  :is(.recorder-options li:hover, .select-control option:hover) {
+    box-shadow: none;
+    background: color-mix(in srgb, var(--option-background), black 15%);
+  }
+}
