@@ -5,3 +5,6 @@
 node_modules/
 dist/
 *.har
+
+/test-results/
+/playwright-report/

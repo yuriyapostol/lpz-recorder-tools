@@ -1,0 +1,65 @@
+/* Chrome 109 colors; newer browsers retain system-color mixing. */
+:root {
+  --border-line: #d1d1d1;
+  --field-border: #a6a6a6;
+  --readonly-background: #e6e6e6;
+  --drop-border: #b3b3b3;
+  --drop-background: #e6eefb;
+  --muted-text: #4d4d4d;
+  --status-neutral: #404040;
+  --badge-neutral: #737373;
+  --detail-text: #595959;
+  --hover-background: #ebebeb;
+  --hint-text: #666666;
+  --calendar-hover: #e0e0e0;
+  --error-text: #c90016;
+  --footer-text: #404040;
+  --info-text: #175ba8;
+  --success-text: #187642;
+  --warning-text: #a43e00;
+  --warning-tint: #c69800;
+  --plot-background: #fff;
+  --invalid-border: #a11;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --border-line: #484848;
+    --field-border: #707070;
+    --readonly-background: #363636;
+    --drop-border: #646464;
+    --drop-background: #293344;
+    --muted-text: #bdbdbd;
+    --status-neutral: #c8c8c8;
+    --badge-neutral: #9b9b9b;
+    --detail-text: #b1b1b1;
+    --hover-background: #323232;
+    --hint-text: #a6a6a6;
+    --calendar-hover: #3c3c3c;
+    --error-text: #ff7070;
+    --footer-text: #d4d4d4;
+    --info-text: #8dbcff;
+    --success-text: #62d794;
+    --warning-text: #efa767;
+    --warning-tint: #e3b62e;
+    --plot-background: #f4f5f6;
+    --invalid-border: #ffa8a8;
+  }
+}
+
+@supports (color: color-mix(in srgb, black, white)) {
+  :root {
+    --border-line: color-mix(in srgb, CanvasText 18%, Canvas);
+    --field-border: color-mix(in srgb, CanvasText 35%, Canvas);
+    --readonly-background: color-mix(in srgb, FieldText 10%, Field);
+    --drop-border: color-mix(in srgb, CanvasText 30%, Canvas);
+    --drop-background: color-mix(in srgb, Highlight 12%, Canvas);
+    --muted-text: color-mix(in srgb, CanvasText 70%, Canvas);
+    --status-neutral: color-mix(in srgb, CanvasText 75%, Canvas);
+    --badge-neutral: color-mix(in srgb, CanvasText 55%, Canvas);
+    --detail-text: color-mix(in srgb, CanvasText 65%, Canvas);
+    --hover-background: color-mix(in srgb, CanvasText 8%, Canvas);
+    --hint-text: color-mix(in srgb, CanvasText 60%, Canvas);
+    --calendar-hover: color-mix(in srgb, CanvasText 12%, Canvas);
+  }
+}

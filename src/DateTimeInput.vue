@@ -12,6 +12,7 @@ const control = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 const open = ref(false)
+const nativePopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
 const cursor = ref(new Date(0))
 const day = ref('')
 const partBounds = { year: [1, 9999], month: [1, 12], day: [1, 31], hour: [0, 23], minute: [0, 59], second: [0, 59] } as const
@@ -175,7 +176,7 @@ function updateYear(event: Event) {
 }
 
 function positionPanel() {
-  if (!panel.value?.matches(':popover-open') || !control.value) return
+  if (!open.value || !panel.value || !control.value) return
   const rect = control.value.getBoundingClientRect()
   const viewport = window.visualViewport
   const viewportTop = viewport?.offsetTop ?? 0
@@ -204,8 +205,8 @@ async function focusDay() {
 }
 
 async function toggle() {
-  if (panel.value?.matches(':popover-open')) {
-    panel.value.hidePopover()
+  if (open.value) {
+    closePanel()
     return
   }
   today.value = todayKey()
@@ -213,18 +214,39 @@ async function toggle() {
   cursor.value = new Date(day.value + 'T00:00:00Z')
   trigger.value?.focus()
   await nextTick()
-  panel.value?.showPopover()
+  open.value = true
+  if (nativePopover) panel.value?.showPopover()
+  await nextTick()
   positionPanel()
   await focusDay()
 }
 
 function onToggle() {
-  open.value = panel.value?.matches(':popover-open') ?? false
+  if (nativePopover) open.value = panel.value?.matches(':popover-open') ?? false
+}
+
+function closePanel() {
+  if (nativePopover) panel.value?.hidePopover()
+  open.value = false
+}
+
+function dismissOutside(event: PointerEvent) {
+  if (!nativePopover && open.value && event.target instanceof Node &&
+    !control.value?.contains(event.target) && !panel.value?.contains(event.target)) closePanel()
+}
+
+function dismissOnEscape(event: KeyboardEvent) {
+  if (!nativePopover && open.value && event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    closePanel()
+    trigger.value?.focus()
+  }
 }
 
 function leave(event: FocusEvent) {
   if (event.relatedTarget && !(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node)) {
-    panel.value?.hidePopover()
+    closePanel()
   }
 }
 
@@ -272,16 +294,20 @@ watch(model, value => {
   }
 })
 watch(() => props.disabled, disabled => {
-  if (disabled) panel.value?.hidePopover()
+  if (disabled) closePanel()
 })
 watch(weeks, positionPanel, { flush: 'post' })
 onMounted(() => {
+  document.addEventListener('pointerdown', dismissOutside)
+  document.addEventListener('keydown', dismissOnEscape, true)
   window.addEventListener('resize', positionPanel)
   window.visualViewport?.addEventListener('resize', positionPanel)
   window.visualViewport?.addEventListener('scroll', positionPanel)
   document.addEventListener('scroll', positionPanel, true)
 })
 onUnmounted(() => {
+  document.removeEventListener('pointerdown', dismissOutside)
+  document.removeEventListener('keydown', dismissOnEscape, true)
   window.removeEventListener('resize', positionPanel)
   window.visualViewport?.removeEventListener('resize', positionPanel)
   window.visualViewport?.removeEventListener('scroll', positionPanel)
@@ -314,12 +340,12 @@ onUnmounted(() => {
       </div>
       <button ref="trigger" type="button" class="date-time-trigger" :disabled="disabled"
         :aria-label="t('dateTime.choose')" aria-haspopup="dialog"
-        :aria-controls="id + '-picker'" :popovertarget="id + '-picker'" :aria-expanded="open" @click.prevent="toggle">
+        :aria-controls="id + '-picker'" :popovertarget="nativePopover ? id + '-picker' : undefined" :aria-expanded="open" @click.prevent="toggle">
         <MaterialIcon name="calendar_month" />
       </button>
     </div>
     <div :id="id + '-picker'" ref="panel" class="date-time-picker" role="dialog"
-      :aria-labelledby="id + '-label'" popover="auto" tabindex="-1" @toggle="onToggle">
+      :aria-labelledby="id + '-label'" :popover="nativePopover ? 'auto' : undefined" :hidden="!nativePopover && !open" tabindex="-1" @toggle="onToggle">
       <div class="calendar-content">
         <div class="calendar-heading">
           <div class="calendar-period calendar-year">
@@ -384,7 +410,7 @@ onUnmounted(() => {
   align-items: center;
   gap: .25rem;
   padding-inline-start: .625rem;
-  border: 1px solid color-mix(in srgb, CanvasText 35%, Canvas);
+  border: 1px solid var(--field-border);
   border-radius: .375rem;
   background: Field;
   color: FieldText;
@@ -396,7 +422,7 @@ onUnmounted(() => {
   outline: 1px solid Highlight;
 }
 .date-time-control[data-disabled] { opacity: .6; }
-.date-time-control[data-invalid] { border-color: light-dark(#a11, #ffa8a8); }
+.date-time-control[data-invalid] { border-color: var(--invalid-border); }
 .date-time-parts { display: flex; align-items: baseline; white-space: nowrap; }
 .date-time-parts > * { flex: none; }
 .date-time-gap { width: .5rem; }
@@ -434,7 +460,9 @@ onUnmounted(() => {
   background: transparent;
   color: inherit;
 }
+.date-time-picker[hidden] { display: none; }
 .date-time-picker {
+  z-index: 2;
   position: fixed;
   inset: auto;
   container-type: inline-size;
@@ -478,7 +506,7 @@ onUnmounted(() => {
   background: transparent;
   color: inherit;
 }
-.date-step:enabled:is(:hover, :focus-visible) { background: color-mix(in srgb, CanvasText 8%, Canvas); }
+.date-step:enabled:is(:hover, :focus-visible) { background: var(--hover-background); }
 .date-step:disabled { opacity: .4; }
 .previous .material-icon { transform: rotate(90deg); }
 .next .material-icon { transform: rotate(-90deg); }
@@ -500,7 +528,7 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 .calendar-day[aria-current="date"] { border-color: var(--line); }
-.calendar-day:hover { background: color-mix(in srgb, CanvasText 12%, Canvas); }
+.calendar-day:hover { background: var(--calendar-hover); }
 [aria-selected="true"] .calendar-day { background: Highlight; color: HighlightText; }
 .calendar-time {
   display: grid;

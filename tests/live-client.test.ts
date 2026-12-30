@@ -1,13 +1,24 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readLiveChannels } from '../src/api/adapters/lpz-live'
 import { parseRecorderAddress, recorderAddress } from '../src/api/recorder-address'
 import { createFetchJson } from '../src/api/transports/fetch-json'
 import { demoChannelResponse, demoChannels, simulateReadings } from '../src/core/channels/demo'
 import liveFixture from './fixtures/live-channels.json'
 
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
 const origin = parseRecorderAddress('recorder.test')
 
 describe('recorder address', () => {
+  it('normalizes addresses when URL.parse is unavailable', () => {
+    vi.spyOn(URL, 'parse').mockImplementation(() => { throw new TypeError('URL.parse is not a function') })
+    expect(recorderAddress(parseRecorderAddress('recorder.test/api'))).toBe('http://recorder.test/api/')
+    expect(() => parseRecorderAddress('http://[')).toThrow('invalidAddress')
+  })
+
   it.each([
     [' recorder.test:8080 ', 'http://recorder.test:8080'],
     ['https://recorder.test/', 'https://recorder.test'],
@@ -104,6 +115,44 @@ describe('live channels', () => {
 
 describe('Fetch transport', () => {
   const url = new URL('/json', origin)
+
+  it('combines cancellation and timeout without newer AbortSignal methods', async () => {
+    vi.spyOn(AbortSignal, 'any').mockImplementation(() => { throw new TypeError('Unsupported') })
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => { throw new TypeError('Unsupported') })
+    const cancellation = new AbortController()
+    const readJson = createFetchJson(async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason))
+      },
+    })), 10)
+    await expect(readJson(url, cancellation.signal)).rejects.toMatchObject({ code: 'timeout' })
+  })
+
+  it('cancels while reading the body and removes listeners and timers', async () => {
+    vi.useFakeTimers()
+    const cancellation = new AbortController()
+    const remove = vi.spyOn(cancellation.signal, 'removeEventListener')
+    const readJson = createFetchJson(async (_url, init) => new Response(new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => controller.error(init.signal?.reason))
+      },
+    })), 100)
+    const result = expect(readJson(url, cancellation.signal)).rejects.toMatchObject({ code: 'aborted' })
+    cancellation.abort()
+    await result
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cleans up after a successful response', async () => {
+    vi.useFakeTimers()
+    const cancellation = new AbortController()
+    const remove = vi.spyOn(cancellation.signal, 'removeEventListener')
+    const readJson = createFetchJson(async () => new Response('{}'))
+    await expect(readJson(url, cancellation.signal)).resolves.toEqual({})
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function))
+    expect(vi.getTimerCount()).toBe(0)
+  })
 
   it('retains an HTTP failure status', async () => {
     const readJson = createFetchJson(async () => new Response(null, { status: 503 }))

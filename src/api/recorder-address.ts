@@ -6,9 +6,13 @@ export function parseRecorderAddress(input: string): URL {
     throw new RecorderError('invalidAddress')
   }
 
-  const url = URL.parse(address.includes('://') ? address : `http://${address}`)
+  let url: URL
+  try {
+    url = new URL(address.includes('://') ? address : `http://${address}`)
+  } catch {
+    throw new RecorderError('invalidAddress')
+  }
   if (
-    !url ||
     (url.protocol !== 'http:' && url.protocol !== 'https:') ||
     url.href !== `${url.origin}${url.pathname}`
   ) {
