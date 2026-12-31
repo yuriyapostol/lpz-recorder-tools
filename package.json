@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
+    "build:portable": "vue-tsc --noEmit && node tools/build-portable.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:browser": "playwright test"
