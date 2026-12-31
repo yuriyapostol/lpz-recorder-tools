@@ -1,11 +1,12 @@
 import { build } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import { readFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { readFile, writeFile, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const out = resolve('dist-portable')
-const result = await build({
+await build({
   configFile: false,
+  define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   base: './',
   publicDir: false,
   plugins: [vue()],
