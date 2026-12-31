@@ -20,7 +20,7 @@
 
 ## Портативна версія
 
-Завантажте артефакт `lpz-recorder-tools-portable` з успішного запуску [Build portable application](https://github.com/yuriyapostol/lpz-recorder-tools/actions/workflows/portable.yml), розпакуйте та відкрийте `index.html` у Chrome. Сервер не потрібний. Доступ до HTTP API залежить від CORS приладу та політик браузера; завантаження архівів з `file://` потребує перевірки на реальному приладі. Для оновлення замініть HTML-файл новою збіркою за тим самим шляхом.
+[Завантажте портативну версію (ZIP)](https://yuriyapostol.github.io/lpz-recorder-tools/downloads/lpz-recorder-tools-portable.zip), розпакуйте та відкрийте `index.html` у Chrome. ZIP автоматично оновлюється разом із вебверсією після успішних тестів гілки `main`. Сервер не потрібний. Доступ до HTTP API залежить від CORS приладу та політик браузера; завантаження архівів з `file://` потребує перевірки на реальному приладі. Для оновлення замініть HTML-файл новою збіркою за тим самим шляхом.
 
 Локальна збірка: `npm run build:portable` (результат у `dist-portable/`).
 
