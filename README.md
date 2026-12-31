@@ -18,6 +18,12 @@
 
 Підтримується Chrome 109 і новіші версії. Доступ до приладу залежить від дозволів і мережевих обмежень браузера.
 
+## Портативна версія
+
+Завантажте артефакт `lpz-recorder-tools-portable` з успішного запуску [Build portable application](https://github.com/yuriyapostol/lpz-recorder-tools/actions/workflows/portable.yml), розпакуйте та відкрийте `index.html` у Chrome. Сервер не потрібний. Доступ до HTTP API залежить від CORS приладу та політик браузера; завантаження архівів з `file://` потребує перевірки на реальному приладі. Для оновлення замініть HTML-файл новою збіркою за тим самим шляхом.
+
+Локальна збірка: `npm run build:portable` (результат у `dist-portable/`).
+
 ## Розробка
 
 Потрібні Node.js 24 і npm.
